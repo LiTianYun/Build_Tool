@@ -101,6 +101,7 @@ class ConfigManager:
             "cproject_path": ".cproject",
             "source_dirs": "",
             "linker_script": "",
+            "extra_includes": "",
         },
         "build": {
             "build_type": "Debug",
