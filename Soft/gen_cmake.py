@@ -419,34 +419,11 @@ def parse_keil_project(project_root: Path, uvprojx_path: Path) -> dict:
                         if d and d not in config["defines"]:
                             config["defines"].append(d)
 
-    # 自动探测 Keil CMSIS 头文件
-    for cmsis in _detect_cmsis_includes():
-        if cmsis not in config["includes"]:
-            config["includes"].append(cmsis)
-
     # 去重
     config["includes"] = list(dict.fromkeys(config["includes"]))
     config["defines"] = list(dict.fromkeys(config["defines"]))
 
     return config
-
-
-def _detect_cmsis_includes() -> list[str]:
-    """自动探测 Keil CMSIS 头文件目录 (Keil v5 典型安装路径)"""
-    candidates = []
-    # Keil v5 ARM Pack CMSIS
-    keil_pack = Path("C:/Keil_v5/ARM/PACK/ARM/CMSIS")
-    if keil_pack.is_dir():
-        for ver_dir in sorted(keil_pack.iterdir(), reverse=True):
-            if ver_dir.is_dir():
-                cmsis_inc = ver_dir / "CMSIS" / "Include"
-                if cmsis_inc.is_dir():
-                    candidates.append(str(cmsis_inc))
-                core_inc = ver_dir / "Include"
-                if core_inc.is_dir():
-                    candidates.append(str(core_inc))
-                break  # 只用最新版本
-    return candidates
 
 
 # ============================================================

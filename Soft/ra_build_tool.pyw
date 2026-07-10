@@ -690,6 +690,16 @@ class ConfigTab(QWidget):
         f.addRow("", row_src)
         layout.addWidget(g)
 
+        # === 外部头文件 (Extra Includes) ===
+        g = QGroupBox("外部头文件路径 (Extra Includes)")
+        f = QFormLayout(g); f.setSpacing(6)
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self._extra_inc = QLineEdit()
+        self._extra_inc.setPlaceholderText("分号分隔, 如: C:/Keil/ARM/CMSIS/Include;C:/SDK/inc")
+        self._extra_inc.setToolTip("用于添加不在工程源码目录中的外部头文件路径 (如 CMSIS/Keil 系统头文件), 分号分隔")
+        f.addRow("路径", self._extra_inc)
+        layout.addWidget(g)
+
         # === 链接脚本 (Linker Script) ===
         g = QGroupBox("链接脚本 (Linker Script)")
         f = QFormLayout(g); f.setSpacing(6)
@@ -776,6 +786,7 @@ class ConfigTab(QWidget):
         # 所有可编辑控件变更时自动保存
         self._proj_root.textChanged.connect(lambda: self._auto_save())
         self._cproject_path.textChanged.connect(lambda: self._auto_save())
+        self._extra_inc.textChanged.connect(lambda: self._auto_save())
         self._linker_script.textChanged.connect(lambda: self._auto_save())
         self._build_type.currentIndexChanged.connect(lambda: self._auto_save())
         self._jobs.valueChanged.connect(lambda: self._auto_save())
@@ -796,6 +807,7 @@ class ConfigTab(QWidget):
         pt = c.get("project", "project_type", "")
         self._proj_type.setText(f"类型: {pt}" if pt else "类型: (未检测)")
         self._cproject_path.setText(c.get("project", "cproject_path", ".cproject"))
+        self._extra_inc.setText(c.get("project", "extra_includes", ""))
         self._linker_script.setText(c.get("project", "linker_script", ""))
         # 源码目录列表
         src = c.get("project", "source_dirs", "user,src,ra_gen,ra")
@@ -827,6 +839,7 @@ class ConfigTab(QWidget):
         old_cproject = c.get("project", "cproject_path", ".cproject")
         c.set("project", "project_root", self._proj_root.text())
         c.set("project", "cproject_path", self._cproject_path.text())
+        c.set("project", "extra_includes", self._extra_inc.text())
         c.set("project", "linker_script", self._linker_script.text())
         src = ",".join(self._src_list.item(i).text() for i in range(self._src_list.count()))
         c.set("project", "source_dirs", src)

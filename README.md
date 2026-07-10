@@ -125,6 +125,7 @@ These `.bat` stubs delegate to `Soft/gen_timestamp.py` and `Soft/post_build.py`.
 [project]
 project_root = <auto-detected>
 project_name = <auto-detected>
+extra_includes =            # 外部头文件路径, 分号分隔
 
 [build]
 build_type = Debug|Release
