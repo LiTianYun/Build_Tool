@@ -706,11 +706,16 @@ class ConfigTab(QWidget):
         self._tc_arm = QLabel(); self._tc_arm.setTextFormat(Qt.TextFormat.RichText)
         self._tc_cmake = QLabel(); self._tc_cmake.setTextFormat(Qt.TextFormat.RichText)
         self._tc_make = QLabel(); self._tc_make.setTextFormat(Qt.TextFormat.RichText)
-        self._tc_keil = QLabel(); self._tc_keil.setTextFormat(Qt.TextFormat.RichText)
         f.addRow("ARM GCC", self._tc_arm)
         f.addRow("CMake", self._tc_cmake)
         f.addRow("Make", self._tc_make)
-        f.addRow("Keil UV4", self._tc_keil)
+        # Keil UV4 — 可手动编辑路径
+        self._tc_keil = QLineEdit()
+        self._tc_keil.setPlaceholderText("C:/Keil_v5/UV4/UV4.exe")
+        btn_keil = QPushButton("浏览..."); btn_keil.setFixedWidth(64)
+        btn_keil.clicked.connect(self._browse_keil)
+        r_keil = QHBoxLayout(); r_keil.addWidget(self._tc_keil); r_keil.addWidget(btn_keil)
+        f.addRow("Keil UV4", r_keil)
         layout.addWidget(g)
 
         # === 构建设置 ===
@@ -777,6 +782,7 @@ class ConfigTab(QWidget):
 
         # 所有可编辑控件变更时自动保存
         self._proj_root.textChanged.connect(lambda: self._auto_save())
+        self._tc_keil.textChanged.connect(lambda: self._auto_save())
         self._cproject_path.textChanged.connect(lambda: self._auto_save())
         self._linker_script.textChanged.connect(lambda: self._auto_save())
         self._build_type.currentIndexChanged.connect(lambda: self._auto_save())
@@ -817,6 +823,7 @@ class ConfigTab(QWidget):
         self._merge_bl.setChecked(c.getboolean("output", "merge_bootloader", True))
         self._msg_dir.setText(c.get("message_h", "message_h_dir", "Build_Tool"))
         self._msg_auto.setChecked(c.getboolean("message_h", "auto_timestamp", True))
+        self._tc_keil.setText(c.get("toolchain", "keil_uv4_exe", ""))
         self._bl_path.setText(c.get("bootloader", "bootloader_path", ""))
         self._update_tc_status()
         self._loading = False  # 加载完成, 后续变更触发自动保存
@@ -840,6 +847,7 @@ class ConfigTab(QWidget):
         c.set("output", "merge_bootloader", str(self._merge_bl.isChecked()).lower())
         c.set("message_h", "message_h_dir", self._msg_dir.text())
         c.set("message_h", "auto_timestamp", str(self._msg_auto.isChecked()).lower())
+        c.set("toolchain", "keil_uv4_exe", self._tc_keil.text())
         c.save()
         if self._cproject_path.text() != old_cproject:
             self._refresh_after_rescan()
@@ -862,9 +870,11 @@ class ConfigTab(QWidget):
         p = c.get("toolchain", "make_exe", "mingw32-make")
         ok = os.path.isfile(p)
         self._tc_make.setText(f"{green if ok else red} {p}")
-        p = c.get("toolchain", "keil_uv4_exe", "")
+        p = self._tc_keil.text()
         ok = p and os.path.isfile(p)
-        self._tc_keil.setText(f"{green if ok else red} {p if p else '(未检测到)'}")
+        g = "●" if ok else "○"
+        c_ok = "#56d364" if ok else "#f85149"
+        self._tc_keil.setStyleSheet(f"border-color: {c_ok};")
 
     def _refresh_after_rescan(self):
         """重新解析工程并刷新 UI"""
@@ -920,6 +930,12 @@ class ConfigTab(QWidget):
                 rel = f.replace("\\", "/")
             self._cproject_path.setText(rel)
             self._refresh_after_rescan()  # 自动解析并刷新 source_dirs
+
+    def _browse_keil(self) -> None:
+        f, _ = QFileDialog.getOpenFileName(self, "选择 Keil UV4.exe", self._tc_keil.text(),
+                                            "UV4.exe (UV4.exe);;所有文件 (*)")
+        if f:
+            self._tc_keil.setText(f)
 
     def _import_bl(self) -> None:
         f, _ = QFileDialog.getOpenFileName(self, "导入 Bootloader HEX", "", "HEX 文件 (*.hex);;所有文件 (*)")

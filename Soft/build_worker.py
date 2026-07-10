@@ -401,13 +401,14 @@ class BuildWorker(QThread):
             self._emit(f"[ERROR] 未找到 Keil 工程文件: {proj_file}")
             return (0, 1)
 
-        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(pr / "Build_Tool/build.log")]
+        cmd = [uv4, "-b", str(uvprojx), "-j0"]
         self._emit_cmd(cmd)
 
         proc = subprocess.Popen(
             cmd, cwd=str(pr),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="gbk", errors="replace", bufsize=1,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         self._proc = proc
 

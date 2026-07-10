@@ -236,11 +236,12 @@ def cmd_build(
             return False
 
         Output.step("Keil 编译中 (UV4.exe)")
-        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(pr / "Build_Tool/build.log")]
+        cmd = [uv4, "-b", str(uvprojx), "-j0"]
         proc = subprocess.Popen(
             cmd, cwd=str(pr),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="gbk", errors="replace", bufsize=1,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         warnings = 0
         errors = 0
