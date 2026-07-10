@@ -406,7 +406,8 @@ def parse_keil_project(project_root: Path, uvprojx_path: Path) -> dict:
                         if not inc:
                             continue
                         # 解析相对路径 (Keil 用 .\ 开头)
-                        abs_path = str((project_root / inc.replace(".\", "")).resolve())
+                        inc_path = inc.lstrip(".\\").lstrip("./")
+                        abs_path = str((project_root / inc_path).resolve())
                         if abs_path not in config["includes"]:
                             config["includes"].append(abs_path)
 
