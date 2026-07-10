@@ -328,7 +328,8 @@ class ConfigManager:
         return ""
 
     def _detect_project_name(self) -> str:
-        """从 .project 文件或目录名获取工程名"""
+        """从 .project / .uvprojx 或目录名获取工程名"""
+        # e2 studio: .project
         project_file = self._project_root / ".project"
         if project_file.exists():
             try:
@@ -337,6 +338,16 @@ class ConfigManager:
                 name_el = tree.find("name")
                 if name_el is not None and name_el.text:
                     return name_el.text.strip()
+            except Exception:
+                pass
+        # Keil: .uvprojx <TargetName>
+        for keil_file in list(self._project_root.glob("*.uvprojx")) + list(self._project_root.glob("*.uvproj")):
+            try:
+                import xml.etree.ElementTree as ET
+                tree = ET.parse(str(keil_file))
+                target_el = tree.find(".//TargetName")
+                if target_el is not None and target_el.text:
+                    return target_el.text.strip()
             except Exception:
                 pass
         return self._project_root.name
