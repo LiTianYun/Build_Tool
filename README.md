@@ -125,7 +125,6 @@ These `.bat` stubs delegate to `Soft/gen_timestamp.py` and `Soft/post_build.py`.
 [project]
 project_root = <auto-detected>
 project_name = <auto-detected>
-extra_includes =            # 外部头文件路径, 分号分隔
 
 [build]
 build_type = Debug|Release
@@ -179,3 +178,15 @@ config.ini ──┬──► build.py / ra_build_tool.py
              │
              └── (read by Soft/gen_cmake.py for paths/settings)
 ```
+
+---
+
+## 变更日志
+
+### 2026-07-10
+
+- **feat**: 新增 Keil UV4.exe 无头编译路径，自动检测工具链 (`keil`)
+- **feat**: source_dirs 自动发现 .h 目录为 include 路径 (`build`)
+- **fix**: 移除所有硬编码工程路径，支持 Keil/generic 工程 (`build`)
+- **fix**: 工具链路径手动配置，CREATE_NO_WINDOW 消除控制台 (`build`)
+- **fix**: UV4 日志实时 tail 显示，修复 QThread 闪退 (`build`)

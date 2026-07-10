@@ -13,3 +13,7 @@ __pycache__/
 # 工程特定文件 (由用户导入)
 *.jflash
 *.hex
+*.scf
+
+# 构建临时日志
+*_keil_build.log
