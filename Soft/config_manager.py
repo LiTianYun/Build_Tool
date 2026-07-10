@@ -101,7 +101,6 @@ class ConfigManager:
             "cproject_path": ".cproject",
             "source_dirs": "",
             "linker_script": "",
-            "extra_includes": "",
         },
         "build": {
             "build_type": "Debug",
@@ -127,6 +126,7 @@ class ConfigManager:
             "arm_gcc_dir": "",
             "cmake_exe": "",
             "make_exe": "",
+            "keil_uv4_exe": "",
         },
     }
 
@@ -207,6 +207,15 @@ class ConfigManager:
         self.set("toolchain", "arm_gcc_dir", arm_gcc)
         self.set("toolchain", "cmake_exe", cmake)
         self.set("toolchain", "make_exe", make)
+
+        # Keil UV4
+        keil_uv4 = _which("UV4.exe")
+        if not keil_uv4:
+            for candidate in ["C:/Keil_v5/UV4/UV4.exe", "C:/Keil/UV4/UV4.exe"]:
+                if os.path.isfile(candidate):
+                    keil_uv4 = candidate
+                    break
+        self.set("toolchain", "keil_uv4_exe", keil_uv4 or "")
 
         self.save()
 

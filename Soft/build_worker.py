@@ -119,14 +119,42 @@ class BuildWorker(QThread):
         success = False
 
         try:
-            pr = self._config.project_root
+            proj_type = self._config.get("project", "project_type", "")
 
             # ---- Step 1: 时间戳 ----
             if self._config.getboolean("message_h", "auto_timestamp", fallback=True):
-                self.step_changed.emit("[1/5] 生成构建时间戳 (Begin.bat)")
+                self.step_changed.emit("[1/3] 生成构建时间戳 (Begin.bat)")
                 self._generate_timestamp()
 
+            # ---- Keil 工程: UV4.exe 无头编译 ----
+            if proj_type == "keil":
+                if self._generate_only:
+                    self._emit("[OK] Keil 工程无需生成 CMakeLists.txt")
+                    success = True
+                    return
+
+                self.step_changed.emit("[2/3] Keil 编译中 (UV4.exe)")
+                wc, ec = self._keil_build()
+                warning_count += wc
+                error_count += ec
+                if ec > 0:
+                    return
+
+                if (self._config.getboolean("output", "generate_s19", fallback=True)
+                        or self._config.getboolean("output", "merge_bootloader", fallback=True)):
+                    self.step_changed.emit("[3/3] 生成烧录/升级文件 (Brun.bat)")
+                    ok = self._post_build(build_source="keil")
+                    if not ok:
+                        error_count += 1
+                        return
+
+                success = True
+                return
+
+            # ---- e2studio / generic: CMake + GCC ----
+            # ---- Step 1: 时间戳 (done above) ----
             # ---- Step 2: 生成 CMakeLists.txt ----
+
             self.step_changed.emit("[2/5] 生成 CMake 构建文件 (gen_cmake.py)")
             ok = self._run_gen_cmake()
             if not ok:
@@ -358,19 +386,73 @@ class BuildWorker(QThread):
 
         return warning_count, error_count
 
-    # ---- Step 5: Post-build ----
-    def _post_build(self) -> bool:
-        """生成 .s19 和合并 bootloader"""
+    # ---- Step 2(Keil): UV4.exe 无头编译 ----
+    def _keil_build(self) -> tuple[int, int]:
+        """使用 Keil UV4.exe 命令行编译, 返回 (warnings, errors)"""
+        pr = self._config.project_root
+        uv4 = self._config.get("toolchain", "keil_uv4_exe", "")
+        if not uv4 or not os.path.isfile(uv4):
+            self._emit("[ERROR] 未找到 Keil UV4.exe, 请在配置页设置工具链路径")
+            return (0, 1)
+
+        proj_file = self._config.get("project", "cproject_path", "")
+        uvprojx = pr / proj_file if proj_file else None
+        if not uvprojx or not uvprojx.exists():
+            self._emit(f"[ERROR] 未找到 Keil 工程文件: {proj_file}")
+            return (0, 1)
+
+        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(pr / "Build_Tool/build.log")]
+        self._emit_cmd(cmd)
+
+        proc = subprocess.Popen(
+            cmd, cwd=str(pr),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="gbk", errors="replace", bufsize=1,
+        )
+        self._proc = proc
+
+        warning_count = 0
+        error_count = 0
+        err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
+
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if self._cancel_requested:
+                proc.terminate()
+                self._emit("[CANCEL] 用户取消了构建")
+                self._proc = None
+                return (warning_count, error_count + 1)
+
+            line_s = line.rstrip()
+            self.log_line.emit(line_s)
+
+            m = err_re.search(line_s)
+            if m:
+                if m.group(1).lower() == "error":
+                    error_count += 1
+                else:
+                    warning_count += 1
+
+        returncode = proc.wait()
+        self._proc = None
+
+        if returncode != 0 and error_count == 0:
+            error_count += 1
+        if returncode != 0:
+            self._emit(f"[ERROR] Keil 编译失败, 退出码: {returncode}")
+        return (warning_count, error_count)
+
+    # ---- Step 3(Keil) / Step 5(CMake): Post-build ----
+    def _post_build(self, build_source: str = "") -> bool:
+        """生成 .s19 和合并 bootloader. build_source='keil' 时从 Keil Objects/ 取 hex"""
         pr = self._config.project_root
         proj_name = self._config.project_name
-        build_dir = self._config.get("build", "build_dir", "Build_Tool/build")
+        if build_source == "keil":
+            # Keil 产物在 Objects/ 目录
+            hex_src = pr / "Objects" / f"{proj_name}.hex"
+        else:
+            hex_src = pr / self._config.get("build", "build_dir", "Build_Tool/build") / f"{proj_name}.hex"
         output_dir = self._config.get("output", "output_dir", "Output")
-        hex_src = pr / build_dir / f"{proj_name}.hex"
-
-        # CMake 生成的文件名使用 _ 替代 () 等字符
-        safe_name = re.sub(r"[()]", "_", proj_name).strip("_")
-        if not hex_src.exists():
-            hex_src = pr / build_dir / f"{safe_name}.hex"
         if not hex_src.exists():
             self._emit(f"[WARN] 未找到编译产物 HEX 文件: {hex_src}")
             return False

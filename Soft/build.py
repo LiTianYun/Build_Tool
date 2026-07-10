@@ -217,6 +217,78 @@ def cmd_build(
     if timestamp_only:
         return True
 
+    # ---- Keil 工程: UV4.exe 无头编译 ----
+    proj_type = config.get("project", "project_type", "")
+    if proj_type == "keil":
+        if generate_only:
+            Output.log("Keil 工程无需生成 CMakeLists.txt")
+            return True
+
+        uv4 = config.get("toolchain", "keil_uv4_exe", "")
+        if not uv4 or not Path(uv4).is_file():
+            Output.step_fail(f"未找到 Keil UV4.exe: {uv4}")
+            return False
+
+        proj_file = config.get("project", "cproject_path", "")
+        uvprojx = pr / proj_file
+        if not uvprojx.exists():
+            Output.step_fail(f"未找到 Keil 工程文件: {proj_file}")
+            return False
+
+        Output.step("Keil 编译中 (UV4.exe)")
+        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(pr / "Build_Tool/build.log")]
+        proc = subprocess.Popen(
+            cmd, cwd=str(pr),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="gbk", errors="replace", bufsize=1,
+        )
+        warnings = 0
+        errors = 0
+        err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            ls = line.rstrip()
+            if not Output.json_mode:
+                if err_re.search(ls):
+                    print(f"  {ls}")
+            else:
+                print(f"  {ls}")
+            m = err_re.search(ls)
+            if m:
+                if m.group(1).lower() == "error":
+                    errors += 1
+                else:
+                    warnings += 1
+
+        returncode = proc.wait()
+        Output._result["warnings"] = warnings
+        Output._result["errors"] = errors
+
+        if returncode != 0 and errors == 0:
+            errors += 1
+        if returncode != 0:
+            Output.step_fail(f"exit={returncode}, warnings={warnings}, errors={errors}")
+            return False
+        Output.step_ok(f"warnings={warnings}, errors={errors}")
+
+        # Post-build
+        Output.step("生成烧录/升级文件 (Brun.bat)")
+        from post_build import post_build as do_post_build
+        output_dir_keil = config.get("output", "output_dir", "Output")
+        gen_s19_keil = config.getboolean("output", "generate_s19", True)
+        merge_bl_keil = config.getboolean("output", "merge_bootloader", True)
+        ok = do_post_build(pr, proj_name, "keil", output_dir_keil, gen_s19_keil, merge_bl_keil)
+        if ok:
+            out_dir = pr / output_dir_keil
+            for f in sorted(out_dir.glob(f"{proj_name}*")):
+                Output._result["output_files"].append(str(f.relative_to(pr)))
+            Output.step_ok()
+        else:
+            Output.step_fail("srec_cat failed")
+            return False
+        return True
+
+    # ---- e2studio / generic: CMake + GCC ----
     # ---- Step 2: Generate CMakeLists.txt ----
     Output.step("生成 CMake 构建文件 (gen_cmake.py)")
     gen_script = Path(_script_dir) / "gen_cmake.py"
