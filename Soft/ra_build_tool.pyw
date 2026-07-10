@@ -16,10 +16,8 @@ if sys.platform == "win32":
     _orig_popen = subprocess.Popen
     class _NoWinPopen(_orig_popen):
         def __init__(self, *args, **kwargs):
-            if "startupinfo" not in kwargs:
-                si = subprocess.STARTUPINFO()
-                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                kwargs["startupinfo"] = si
+            if "creationflags" not in kwargs:
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             super().__init__(*args, **kwargs)
     subprocess.Popen = _NoWinPopen
 

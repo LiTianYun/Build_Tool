@@ -32,10 +32,8 @@ if sys.platform == "win32":
     _orig_popen = subprocess.Popen
     class _NoWinPopen(_orig_popen):
         def __init__(self, *args, **kwargs):
-            if "startupinfo" not in kwargs:
-                si = subprocess.STARTUPINFO()
-                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                kwargs["startupinfo"] = si
+            if "creationflags" not in kwargs:
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             super().__init__(*args, **kwargs)
     subprocess.Popen = _NoWinPopen
 
@@ -236,30 +234,53 @@ def cmd_build(
             return False
 
         Output.step("Keil 编译中 (UV4.exe)")
-        cmd = [uv4, "-b", str(uvprojx), "-j0"]
-        proc = subprocess.Popen(
-            cmd, cwd=str(pr),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="gbk", errors="replace", bufsize=1,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
+        log_file = pr / "Build_Tool" / "_keil_build.log"
+        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
+        proc = subprocess.Popen(cmd, cwd=str(pr))
+
         warnings = 0
         errors = 0
         err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            ls = line.rstrip()
-            if not Output.json_mode:
-                if err_re.search(ls):
-                    print(f"  {ls}")
-            else:
-                print(f"  {ls}")
-            m = err_re.search(ls)
-            if m:
-                if m.group(1).lower() == "error":
-                    errors += 1
-                else:
-                    warnings += 1
+        pos = 0
+        while proc.poll() is None:
+            if log_file.exists():
+                try:
+                    with open(log_file, "r", encoding="gbk", errors="replace") as f:
+                        f.seek(pos)
+                        for line in f:
+                            ls = line.rstrip()
+                            if ls:
+                                if not Output.json_mode:
+                                    print(f"  {ls}")
+                                m = err_re.search(ls)
+                                if m:
+                                    if m.group(1).lower() == "error":
+                                        errors += 1
+                                    else:
+                                        warnings += 1
+                        pos = f.tell()
+                except Exception:
+                    pass
+            time.sleep(0.3)
+
+        # 读剩余
+        if log_file.exists():
+            try:
+                with open(log_file, "r", encoding="gbk", errors="replace") as f:
+                    f.seek(pos)
+                    for line in f:
+                        ls = line.rstrip()
+                        if ls:
+                            if not Output.json_mode:
+                                print(f"  {ls}")
+                            m = err_re.search(ls)
+                            if m:
+                                if m.group(1).lower() == "error":
+                                    errors += 1
+                                else:
+                                    warnings += 1
+            except Exception:
+                pass
 
         returncode = proc.wait()
         Output._result["warnings"] = warnings

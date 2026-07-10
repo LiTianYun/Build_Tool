@@ -22,15 +22,13 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-# Windows: 禁止子进程弹出控制台窗口
+# Windows: 禁止所有子进程弹出控制台窗口
 if sys.platform == "win32":
     _orig_popen = subprocess.Popen
     class _NoWinPopen(_orig_popen):
         def __init__(self, *args, **kwargs):
-            if "startupinfo" not in kwargs:
-                si = subprocess.STARTUPINFO()
-                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                kwargs["startupinfo"] = si
+            if "creationflags" not in kwargs:
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             super().__init__(*args, **kwargs)
     subprocess.Popen = _NoWinPopen
 
@@ -401,38 +399,62 @@ class BuildWorker(QThread):
             self._emit(f"[ERROR] 未找到 Keil 工程文件: {proj_file}")
             return (0, 1)
 
-        cmd = [uv4, "-b", str(uvprojx), "-j0"]
+        # UV4 是 GUI 程序, stdout=PIPE 捕获不到, 用 -o 输出到文件再实时读取
+        log_file = pr / "Build_Tool" / "_keil_build.log"
+        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
         self._emit_cmd(cmd)
 
-        proc = subprocess.Popen(
-            cmd, cwd=str(pr),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="gbk", errors="replace", bufsize=1,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
+        proc = subprocess.Popen(cmd, cwd=str(pr))
         self._proc = proc
 
+        # 等待日志文件出现后开始读取
         warning_count = 0
         error_count = 0
         err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
+        pos = 0
 
-        assert proc.stdout is not None
-        for line in proc.stdout:
+        while proc.poll() is None:
             if self._cancel_requested:
                 proc.terminate()
                 self._emit("[CANCEL] 用户取消了构建")
                 self._proc = None
                 return (warning_count, error_count + 1)
+            if log_file.exists():
+                try:
+                    with open(log_file, "r", encoding="gbk", errors="replace") as f:
+                        f.seek(pos)
+                        for line in f:
+                            line_s = line.rstrip()
+                            if line_s:
+                                self.log_line.emit(line_s)
+                                m = err_re.search(line_s)
+                                if m:
+                                    if m.group(1).lower() == "error":
+                                        error_count += 1
+                                    else:
+                                        warning_count += 1
+                        pos = f.tell()
+                except Exception:
+                    pass
+            time.sleep(0.3)
 
-            line_s = line.rstrip()
-            self.log_line.emit(line_s)
-
-            m = err_re.search(line_s)
-            if m:
-                if m.group(1).lower() == "error":
-                    error_count += 1
-                else:
-                    warning_count += 1
+        # 读取剩余日志
+        if log_file.exists():
+            try:
+                with open(log_file, "r", encoding="gbk", errors="replace") as f:
+                    f.seek(pos)
+                    for line in f:
+                        line_s = line.rstrip()
+                        if line_s:
+                            self.log_line.emit(line_s)
+                            m = err_re.search(line_s)
+                            if m:
+                                if m.group(1).lower() == "error":
+                                    error_count += 1
+                                else:
+                                    warning_count += 1
+            except Exception:
+                pass
 
         returncode = proc.wait()
         self._proc = None
