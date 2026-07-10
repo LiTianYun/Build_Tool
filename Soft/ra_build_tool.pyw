@@ -583,6 +583,7 @@ class BuildTab(QWidget):
     def _cancel_build(self):
         if self._worker:
             self._worker.cancel()
+            self._worker.wait(3000)  # 等最多3秒让线程退出
         self._btn_cancel.setEnabled(False)
 
     def _open_output(self):
@@ -592,8 +593,8 @@ class BuildTab(QWidget):
 
     def _on_log(self, text: str):
         self._console.append_ansi(text)
-        # 每 20 行或遇到 Built target 时刷新
-        if len(self._console._lines) % 20 == 0 or "Built target" in text:
+        # 每 3 行或遇到关键标记时刷新
+        if len(self._console._lines) % 3 == 0 or "Built target" in text or "error" in text.lower():
             self._console.flush()
 
     def _on_progress(self, cur: int, total: int, name: str):
@@ -602,12 +603,15 @@ class BuildTab(QWidget):
 
     def _on_step(self, text: str):
         self._step_label.setText(text)
+        self._console.flush()  # 每步开始时刷新之前积累的日志
 
     def _on_finish(self, ok: bool, w: int, e: int, elapsed: float):
         for btn in [self._btn_build, self._btn_clean, self._btn_gen]:
             btn.setEnabled(True)
         self._btn_cancel.setEnabled(False)
-        self._worker = None
+        if self._worker:
+            self._worker.wait(3000)  # 等待线程真正结束
+            self._worker = None
 
         self._progress.setValue(100 if ok else 0)
         if ok:
@@ -700,22 +704,31 @@ class ConfigTab(QWidget):
         layout.addWidget(g)
 
         # === 工具链 (Toolchain) ===
-        g = QGroupBox("工具链 (Toolchain) — 自动检测")
+        g = QGroupBox("工具链 (Toolchain)")
         f = QFormLayout(g)
         f.setSpacing(6); f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        self._tc_arm = QLabel(); self._tc_arm.setTextFormat(Qt.TextFormat.RichText)
-        self._tc_cmake = QLabel(); self._tc_cmake.setTextFormat(Qt.TextFormat.RichText)
-        self._tc_make = QLabel(); self._tc_make.setTextFormat(Qt.TextFormat.RichText)
-        f.addRow("ARM GCC", self._tc_arm)
-        f.addRow("CMake", self._tc_cmake)
-        f.addRow("Make", self._tc_make)
-        # Keil UV4 — 可手动编辑路径
-        self._tc_keil = QLineEdit()
-        self._tc_keil.setPlaceholderText("C:/Keil_v5/UV4/UV4.exe")
-        btn_keil = QPushButton("浏览..."); btn_keil.setFixedWidth(64)
-        btn_keil.clicked.connect(self._browse_keil)
-        r_keil = QHBoxLayout(); r_keil.addWidget(self._tc_keil); r_keil.addWidget(btn_keil)
-        f.addRow("Keil UV4", r_keil)
+
+        def _tc_row(placeholder: str):
+            le = QLineEdit(); le.setPlaceholderText(placeholder)
+            btn = QPushButton("浏览..."); btn.setFixedWidth(64)
+            row = QHBoxLayout(); row.addWidget(le); row.addWidget(btn)
+            return le, btn, row
+
+        self._tc_arm, btn, r = _tc_row("C:/.../arm-none-eabi-gcc.exe")
+        btn.clicked.connect(lambda: self._browse_exe(self._tc_arm, "arm-none-eabi-gcc"))
+        f.addRow("ARM GCC", r)
+
+        self._tc_cmake, btn, r = _tc_row("C:/.../cmake.exe")
+        btn.clicked.connect(lambda: self._browse_exe(self._tc_cmake, "cmake"))
+        f.addRow("CMake", r)
+
+        self._tc_make, btn, r = _tc_row("C:/.../mingw32-make.exe")
+        btn.clicked.connect(lambda: self._browse_exe(self._tc_make, "mingw32-make"))
+        f.addRow("Make", r)
+
+        self._tc_keil, btn, r = _tc_row("C:/Keil_v5/UV4/UV4.exe")
+        btn.clicked.connect(lambda: self._browse_exe(self._tc_keil, "UV4"))
+        f.addRow("Keil UV4", r)
         layout.addWidget(g)
 
         # === 构建设置 ===
@@ -782,6 +795,9 @@ class ConfigTab(QWidget):
 
         # 所有可编辑控件变更时自动保存
         self._proj_root.textChanged.connect(lambda: self._auto_save())
+        self._tc_arm.textChanged.connect(lambda: self._auto_save())
+        self._tc_cmake.textChanged.connect(lambda: self._auto_save())
+        self._tc_make.textChanged.connect(lambda: self._auto_save())
         self._tc_keil.textChanged.connect(lambda: self._auto_save())
         self._cproject_path.textChanged.connect(lambda: self._auto_save())
         self._linker_script.textChanged.connect(lambda: self._auto_save())
@@ -823,6 +839,9 @@ class ConfigTab(QWidget):
         self._merge_bl.setChecked(c.getboolean("output", "merge_bootloader", True))
         self._msg_dir.setText(c.get("message_h", "message_h_dir", "Build_Tool"))
         self._msg_auto.setChecked(c.getboolean("message_h", "auto_timestamp", True))
+        self._tc_arm.setText(c.get("toolchain", "arm_gcc_dir", ""))
+        self._tc_cmake.setText(c.get("toolchain", "cmake_exe", ""))
+        self._tc_make.setText(c.get("toolchain", "make_exe", ""))
         self._tc_keil.setText(c.get("toolchain", "keil_uv4_exe", ""))
         self._bl_path.setText(c.get("bootloader", "bootloader_path", ""))
         self._update_tc_status()
@@ -847,6 +866,9 @@ class ConfigTab(QWidget):
         c.set("output", "merge_bootloader", str(self._merge_bl.isChecked()).lower())
         c.set("message_h", "message_h_dir", self._msg_dir.text())
         c.set("message_h", "auto_timestamp", str(self._msg_auto.isChecked()).lower())
+        c.set("toolchain", "arm_gcc_dir", self._tc_arm.text())
+        c.set("toolchain", "cmake_exe", self._tc_cmake.text())
+        c.set("toolchain", "make_exe", self._tc_make.text())
         c.set("toolchain", "keil_uv4_exe", self._tc_keil.text())
         c.save()
         if self._cproject_path.text() != old_cproject:
@@ -858,23 +880,19 @@ class ConfigTab(QWidget):
         QMessageBox.information(self, "配置", "已恢复为自动检测值。")
 
     def _update_tc_status(self) -> None:
-        green = '<span style="color:#56d364;">●</span>'
-        red = '<span style="color:#f85149;">○</span>'
-        c = self._config
-        d = c.get("toolchain", "arm_gcc_dir", "")
-        ok = d and Path(d, "arm-none-eabi-gcc.exe").exists()
-        self._tc_arm.setText(f"{green if ok else red} {d}")
-        p = c.get("toolchain", "cmake_exe", "cmake")
-        ok = os.path.isfile(p)
-        self._tc_cmake.setText(f"{green if ok else red} {p}")
-        p = c.get("toolchain", "make_exe", "mingw32-make")
-        ok = os.path.isfile(p)
-        self._tc_make.setText(f"{green if ok else red} {p}")
-        p = self._tc_keil.text()
-        ok = p and os.path.isfile(p)
-        g = "●" if ok else "○"
-        c_ok = "#56d364" if ok else "#f85149"
-        self._tc_keil.setStyleSheet(f"border-color: {c_ok};")
+        """更新工具链状态指示 — 边框绿色=有效, 红色=无效"""
+        ok_color = "#56d364"; bad_color = "#f85149"
+        for le, check_name in [
+            (self._tc_arm, "arm-none-eabi-gcc.exe"),
+            (self._tc_cmake, ""),
+            (self._tc_make, ""),
+            (self._tc_keil, ""),
+        ]:
+            p = le.text()
+            ok = p and os.path.isfile(p)
+            if not ok and check_name and p:
+                ok = (Path(p) / check_name).is_file() if p and "/" in p or "\\" in p else False
+            le.setStyleSheet(f"border-color: {ok_color if ok else bad_color};")
 
     def _refresh_after_rescan(self):
         """重新解析工程并刷新 UI"""
@@ -931,11 +949,12 @@ class ConfigTab(QWidget):
             self._cproject_path.setText(rel)
             self._refresh_after_rescan()  # 自动解析并刷新 source_dirs
 
-    def _browse_keil(self) -> None:
-        f, _ = QFileDialog.getOpenFileName(self, "选择 Keil UV4.exe", self._tc_keil.text(),
-                                            "UV4.exe (UV4.exe);;所有文件 (*)")
+    def _browse_exe(self, line_edit: QLineEdit, name: str) -> None:
+        ext = "exe" if sys.platform == "win32" else ""
+        filt = f"{name} ({name}.{ext});;所有文件 (*)" if ext else "所有文件 (*)"
+        f, _ = QFileDialog.getOpenFileName(self, f"选择 {name}", line_edit.text(), filt)
         if f:
-            self._tc_keil.setText(f)
+            line_edit.setText(f)
 
     def _import_bl(self) -> None:
         f, _ = QFileDialog.getOpenFileName(self, "导入 Bootloader HEX", "", "HEX 文件 (*.hex);;所有文件 (*)")
@@ -1048,6 +1067,14 @@ class BuildToolMainWindow(QMainWindow):
 
         self._status = QLabel()
         self.statusBar().addWidget(self._status, 1)
+
+    def closeEvent(self, event):
+        """关闭窗口前等待编译线程结束"""
+        worker = self._build_tab._worker
+        if worker and worker.isRunning():
+            worker.cancel()
+            worker.wait(5000)
+        event.accept()
 
     def _update_statusbar(self) -> None:
         c = self._config
