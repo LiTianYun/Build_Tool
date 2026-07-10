@@ -156,7 +156,7 @@ def cmd_status(config: ConfigManager) -> dict:
 
     # 源文件统计
     source_counts = {}
-    src = config.get("project", "source_dirs", "user,src,ra_gen,ra")
+    src = config.get("project", "source_dirs", "")
     for sd in [s.strip() for s in src.split(",") if s.strip()]:
         d = pr / sd
         if d.exists():

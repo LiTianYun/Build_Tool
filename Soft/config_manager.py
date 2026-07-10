@@ -99,7 +99,7 @@ class ConfigManager:
             "project_name": "",
             "project_type": "",
             "cproject_path": ".cproject",
-            "source_dirs": "user,src,ra_gen,ra",
+            "source_dirs": "",
             "linker_script": "",
         },
         "build": {
@@ -161,12 +161,12 @@ class ConfigManager:
 
     # ---- 工程根检测 ----
     def _detect_project_root(self) -> Path:
-        """查找工程根目录 (支持 .cproject 或 user+ra 目录)"""
+        """查找工程根目录: 向上搜索含 .cproject 或 .uvprojx 的目录"""
         for parent in [self._script_dir.parent] + list(self._script_dir.parent.parents):
-            if (parent / ".cproject").exists():
-                return parent
-            if (parent / "user").is_dir() and (parent / "ra").is_dir():
-                return parent
+            # 检查常见工程文件
+            for marker in [".cproject", "*.uvprojx", "*.uvproj"]:
+                if list(parent.glob(marker)):
+                    return parent
         return self._script_dir.parent
 
     # ---- 自动检测 ----
@@ -235,10 +235,24 @@ class ConfigManager:
         # Keil
         keil_files = list(pr.glob("*.uvprojx")) + list(pr.glob("*.uvproj"))
         if keil_files:
-            src = self._parse_keil_source_dirs(keil_files[0])
+            # 保存 Keil 工程文件路径
+            keil_path = keil_files[0]
+            try:
+                rel = str(keil_path.relative_to(pr)).replace("\\", "/")
+                self.set("project", "cproject_path", rel)
+            except ValueError:
+                self.set("project", "cproject_path", str(keil_path).replace("\\", "/"))
+            src = self._parse_keil_source_dirs(keil_path)
             return ("keil", src)
-        # Generic
-        return ("generic", "src")
+        # Generic: 扫描工程根下含 .c 文件的目录作为源码目录
+        generic_dirs: list[str] = []
+        for d in sorted(pr.iterdir()):
+            if d.is_dir() and not d.name.startswith(".") and d.name not in (
+                "Debug", "Release", "Output", "build", "Build_Tool",
+            ):
+                if list(d.rglob("*.c")):
+                    generic_dirs.append(d.name)
+        return ("generic", ",".join(generic_dirs) if generic_dirs else "")
 
     def _parse_e2_source_dirs(self, cproject_path: Path) -> str:
         """从 .cproject XML 解析 <sourceEntries> 获取源码目录"""
@@ -261,10 +275,15 @@ class ConfigManager:
         except Exception as e:
             print(f"[ConfigManager] 警告: .cproject XML 解析失败 ({e}), 回退到常见目录扫描", file=sys.stderr)
 
-        # 回退: 扫描常见目录
-        common = [d for d in ["user", "src", "ra_gen", "ra", "APP", "Core", "Drivers", "Inc", "Src"]
-                  if (root / d).is_dir()]
-        return ",".join(common) if common else "src"
+        # 回退: 扫描工程根下含 .c/.h 文件的目录
+        common: list[str] = []
+        for d in sorted(root.iterdir()):
+            if d.is_dir() and not d.name.startswith(".") and d.name not in (
+                "Debug", "Release", "Output", "build", "Build_Tool",
+            ):
+                if list(d.rglob("*.c")) or list(d.rglob("*.h")):
+                    common.append(d.name)
+        return ",".join(common) if common else ""
 
     @staticmethod
     def _parse_keil_source_dirs(uvprojx_path: Path) -> str:
@@ -282,8 +301,8 @@ class ConfigManager:
             if dirs:
                 return ",".join(sorted(dirs))
         except Exception as e:
-            print(f"[ConfigManager] 警告: .uvprojx XML 解析失败 ({e}), 使用默认目录", file=sys.stderr)
-        return "user,src"
+            print(f"[ConfigManager] 警告: .uvprojx XML 解析失败 ({e})", file=sys.stderr)
+        return ""
 
     def _detect_linker_script(self) -> str:
         """自动扫描 script/ 目录找 .ld 文件"""
@@ -452,7 +471,7 @@ class ConfigManager:
 
     @property
     def message_h_dir(self) -> str:
-        return self.get("message_h", "message_h_dir", "user")
+        return self.get("message_h", "message_h_dir", "Build_Tool")
 
     @property
     def config_path(self) -> Path:

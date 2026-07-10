@@ -62,12 +62,13 @@ def _lazy_config():
 
 # 需要扫描源码的目录 (相对于工程根)
 def _get_source_dirs() -> list[str]:
-    """从 config.ini 读取源码目录, 默认 RA 工程结构"""
+    """从 config.ini 读取源码目录，若无配置则返回空列表"""
     cfg = _lazy_config()
     if cfg:
-        val = cfg.get("project", "source_dirs", "user,src,ra_gen,ra")
-        return [d.strip() for d in val.split(",") if d.strip()]
-    return ["user", "src", "ra_gen", "ra"]
+        val = cfg.get("project", "source_dirs", "")
+        if val:
+            return [d.strip() for d in val.split(",") if d.strip()]
+    return []
 
 # 排除的文件/目录模式 (Debug, Output, build 等)
 EXCLUDE_PATTERNS = [
@@ -161,7 +162,7 @@ def get_project_root() -> Path:
             return Path(configured)
 
     def _is_ra_project(p: Path) -> bool:
-        return (p / ".cproject").exists() or ((p / "user").is_dir() and (p / "ra").is_dir())
+        return (p / ".cproject").exists()
 
     current = Path.cwd()
     for parent in [current] + list(current.parents):
@@ -416,8 +417,8 @@ def scan_sources(project_root: Path) -> tuple[list[str], list[str]]:
 # ============================================================
 
 def path_to_cmake(p: str) -> str:
-    """将路径转为 CMake 安全的字符串 (处理括号等)"""
-    return p.replace("(", "\\(").replace(")", "\\)")
+    """将路径转为 CMake 安全的字符串 (正斜杠 + 转义括号)"""
+    return p.replace("\\", "/").replace("(", "\\(").replace(")", "\\)")
 
 
 def generate_cmake(
@@ -496,7 +497,9 @@ def generate_cmake(
             found = True
 
     if not found:
-        raise FileNotFoundError("未找到链接脚本 (.ld), 请在配置页设置 linker_script")
+        print("警告: 未找到链接脚本 (.ld), 请在 config.ini 中设置 linker_script")
+        print("  Keil 工程需将 .sct 转换为 .ld, 或创建适配的链接脚本")
+        linker_script_rel = "MISSING_LINKER_SCRIPT.ld"  # 占位, CMake 配置时将报清晰错误
 
     # MCU 信息
     mcu = config.get("mcu") or "cortex-m23"
@@ -604,7 +607,7 @@ def generate_cmake(
     for sd in _get_source_dirs():
         if not (project_root / sd).is_dir():
             continue
-        var_name = sd.upper().replace("/", "_").replace("-", "_")
+        var_name = sd.upper().replace("\\", "_").replace("/", "_").replace("-", "_")
         sd_cmake = path_to_cmake(sd)
         lines.append(f"file(GLOB_RECURSE {var_name}_SOURCES CONFIGURE_DEPENDS")
         lines.append(f"    \"../{sd_cmake}/*.c\"")
@@ -619,7 +622,7 @@ def generate_cmake(
     src_vars = []
     for sd in _get_source_dirs():
         if (project_root / sd).is_dir():
-            var_name = sd.upper().replace("/", "_").replace("-", "_")
+            var_name = sd.upper().replace("\\", "_").replace("/", "_").replace("-", "_")
             src_vars.append(f"${{{var_name}_SOURCES}}")
 
     lines.append("# ============ 合并源文件 ============")
@@ -871,32 +874,63 @@ def main():
 
     print(f"工程路径: {project_root}")
 
-    cproject_rel = ".cproject"
+    # 读取工程类型和工程文件路径
     cfg = _lazy_config()
-    if cfg:
-        cproject_rel = cfg.get("project", "cproject_path", ".cproject")
-    cproject_file = (project_root / cproject_rel).resolve()
-    if not cproject_file.exists() and not ((project_root / "user").is_dir() and (project_root / "ra").is_dir()):
-        print("错误: 未找到 .cproject 且缺少 user/ ra/ 目录")
-        print(f"  请在配置页设置 .cproject 路径, 或确认 '{project_root}' 是 RA 工程目录")
-        sys.exit(1)
+    proj_type = cfg.get("project", "project_type", "") if cfg else ""
+    proj_file_rel = cfg.get("project", "cproject_path", ".cproject") if cfg else ".cproject"
+    proj_file = (project_root / proj_file_rel).resolve() if proj_file_rel else None
 
-    # ---- 解析 .cproject ----
-    try:
-        config = parse_cproject(project_root)
-    except Exception as e:
-        print(f"解析 .cproject 失败: {e}")
-        sys.exit(1)
-
-    mcu = config.get("mcu", "???")
-    print(f"MCU:        {mcu} | 优化: {config['optimization']} | 标准: C{config['std']}")
-    print(f"头文件路径: {len(config['includes'])} 个")
-    print(f"预定义宏:   {len(config['defines'])} 个")
+    # ---- 解析工程配置 ----
+    if proj_type == "e2studio" and proj_file and proj_file.exists():
+        # RA e2 studio 工程: 解析 .cproject
+        try:
+            config = parse_cproject(project_root)
+        except Exception as e:
+            print(f"解析 .cproject 失败: {e}")
+            sys.exit(1)
+        mcu = config.get("mcu", "???")
+        print(f"MCU:        {mcu} | 优化: {config['optimization']} | 标准: C{config['std']}")
+        print(f"头文件路径: {len(config['includes'])} 个")
+        print(f"预定义宏:   {len(config['defines'])} 个")
+    elif proj_type == "keil":
+        # Keil 工程: 使用 config.ini 中的源码目录 + 默认 ARM GCC 标志
+        config = {
+            "includes": [],
+            "defines": [],
+            "c_flags_extra": [],
+            "linker_script": None,
+            "linker_paths": [],
+            "mcu": "cortex-m4",
+            "optimization": "-O2",
+            "std": "c99",
+        }
+        # 尝试从 config.ini 读取链接脚本
+        if cfg:
+            ls = cfg.get("project", "linker_script", "")
+            if ls and (project_root / ls).is_file():
+                config["linker_script"] = str(project_root / ls)
+        print(f"工程类型:   Keil (ARMCC → GCC 交叉编译)")
+        print(f"MCU:        {config['mcu']} | 优化: {config['optimization']} | 标准: C{config['std']}")
+    else:
+        # generic 或未检测到工程文件: 使用最简配置
+        config = {
+            "includes": [],
+            "defines": [],
+            "c_flags_extra": [],
+            "linker_script": None,
+            "linker_paths": [],
+            "mcu": "cortex-m4",
+            "optimization": "-O2",
+            "std": "c99",
+        }
+        print(f"工程类型:   generic (未检测到 .cproject/.uvprojx)")
+        print(f"MCU:        {config['mcu']} | 优化: {config['optimization']} | 标准: C{config['std']}")
 
     if config.get("linker_script"):
-        print(f"链接脚本:   {config['linker_script']}")
+        ls_path = Path(config["linker_script"])
+        print(f"链接脚本:   {ls_path.relative_to(project_root) if ls_path.is_relative_to(project_root) else str(ls_path)}")
     else:
-        print("链接脚本:   未找到 (将使用默认 script/fsp.ld)")
+        print("链接脚本:   未配置 (请在 config.ini 中设置 linker_script)")
 
     # ---- 扫描源文件 ----
     c_files, asm_files = scan_sources(project_root)
