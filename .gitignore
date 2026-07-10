@@ -1,0 +1,15 @@
+# 构建产物
+build/
+
+# 自动生成文件
+config.ini
+Message.h
+CMakeLists.txt
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 工程特定文件 (由用户导入)
+Brun/RA_BMU_bootloader.hex
+Brun/R7FA2L1AB.jflash

@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""
+config_manager.py -- config.ini 读写模块
+
+单例 ConfigManager 类, 供 GUI 和 gen_cmake.py 共用.
+自动检测工具链/工程根/main.h位置, 首次运行生成 config.ini.
+"""
+
+from __future__ import annotations
+
+import configparser
+import os
+import re
+import shutil
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+# ============================================================
+# 工具链候选路径
+# ============================================================
+
+ARM_GCC_CANDIDATES = [
+    "C:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/14.2 rel1/bin",
+    "C:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin",
+    "C:/Program Files (x86)/GNU Arm Embedded Toolchain/10 2021.10/bin",
+    "C:/Program Files (x86)/GNU Tools Arm Embedded/9 2019-q4-major/bin",
+]
+
+CMAKE_CANDIDATES = [
+    "C:/Program Files/CMake/bin/cmake.exe",
+    "C:/Program Files (x86)/CMake/bin/cmake.exe",
+]
+
+MAKE_CANDIDATES = [
+    "C:/MinGW/mingw64/bin/mingw32-make.exe",
+    "C:/MinGW/bin/mingw32-make.exe",
+    "C:/msys64/usr/bin/make.exe",
+    "C:/msys64/mingw64/bin/mingw32-make.exe",
+]
+
+
+# ============================================================
+# 工具函数
+# ============================================================
+
+def _which(name: str) -> str | None:
+    """跨平台 which — 在 PATH 中查找可执行文件"""
+    if sys.platform == "win32":
+        cmd = ["where", name]
+    else:
+        cmd = ["which", name]
+    try:
+        import subprocess
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        if result.returncode == 0:
+            return result.stdout.strip().split("\n")[0].strip()
+    except Exception:
+        pass
+    return None
+
+
+def _find_exe(name: str, candidates: list[str]) -> str:
+    """查找可执行文件: 先搜 PATH, 再搜候选目录"""
+    found = _which(name)
+    if found:
+        return found
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    return name  # 回退到名字本身
+
+
+def _find_dir(name: str, candidates: list[str]) -> str:
+    """查找目录 (工具链 bin 目录)"""
+    found = _which(name)
+    if found:
+        return str(Path(found).parent)
+    for c in candidates:
+        exe = Path(c) / (name + ".exe")
+        if exe.is_file():
+            return c
+    return candidates[0] if candidates else ""
+
+
+# ============================================================
+# ConfigManager
+# ============================================================
+
+class ConfigManager:
+    """config.ini 管理器 (单例模式, 供 GUI 和 gen_cmake.py 共用)"""
+
+    _instance: ConfigManager | None = None
+
+    DEFAULTS: dict[str, dict[str, str]] = {
+        "project": {
+            "project_root": "",
+            "project_name": "",
+            "project_type": "",
+            "cproject_path": ".cproject",
+            "source_dirs": "user,src,ra_gen,ra",
+            "linker_script": "",
+        },
+        "build": {
+            "build_type": "Debug",
+            "build_dir": "Build_Tool/build",
+            "parallel_jobs": "0",
+            "clean_first": "false",
+            "verbose": "false",
+        },
+        "output": {
+            "output_dir": "Output",
+            "generate_s19": "true",
+            "merge_bootloader": "true",
+        },
+        "message_h": {
+            "message_h_dir": "Build_Tool",
+            "auto_timestamp": "true",
+        },
+        "bootloader": {
+            "bootloader_path": "Build_Tool/Brun/bootloader.hex",
+            "bootloader_original": "",
+        },
+        "toolchain": {
+            "arm_gcc_dir": "",
+            "cmake_exe": "",
+            "make_exe": "",
+        },
+    }
+
+    # ---- 构造 ----
+    def __new__(cls, *args: Any, **kwargs: Any) -> ConfigManager:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._initialized = False
+        return cls._instance
+
+    def __init__(self, project_root: str | Path | None = None):
+        if self._initialized:
+            return
+        self._initialized = True
+
+        self._config = configparser.ConfigParser()
+        self._lock = threading.Lock()  # 保护 ConfigParser 读写操作的线程锁
+        self._script_dir = Path(__file__).resolve().parent.parent  # Build_Tool/ (本文件在 Soft/ 内)
+
+        # 确定工程根
+        if project_root:
+            self._project_root = Path(project_root).resolve()
+        else:
+            self._project_root = self._detect_project_root()
+
+        # config.ini 位于 Build_Tool/ 内
+        self._config_path = self._script_dir / "config.ini"
+
+        if self._config_path.exists():
+            self.load()
+        else:
+            self._auto_detect_and_save()
+
+    # ---- 工程根检测 ----
+    def _detect_project_root(self) -> Path:
+        """查找工程根目录 (支持 .cproject 或 user+ra 目录)"""
+        for parent in [self._script_dir.parent] + list(self._script_dir.parent.parents):
+            if (parent / ".cproject").exists():
+                return parent
+            if (parent / "user").is_dir() and (parent / "ra").is_dir():
+                return parent
+        return self._script_dir.parent
+
+    # ---- 自动检测 ----
+    def reparse_project(self) -> None:
+        """重新解析当前工程: 类型/源文件目录/链接脚本/工程名 (重置旧值后重新检测)"""
+        pr = self._project_root
+        # 先重置为默认值, 再自动检测覆盖
+        self.set("project", "cproject_path", ".cproject")
+        self.set("project", "linker_script", "")
+        proj_type, source_dirs = self._detect_project_type()
+        linker_script = self._detect_linker_script()
+        proj_name = self._detect_project_name()
+        msg_dir = self._detect_message_h_dir()
+        bl_path = self._detect_bootloader()
+
+        self.set("project", "project_root", str(pr))
+        self.set("project", "project_name", proj_name)
+        self.set("project", "project_type", proj_type)
+        self.set("project", "source_dirs", source_dirs)
+        if linker_script:
+            self.set("project", "linker_script", linker_script)
+        self.set("message_h", "message_h_dir", msg_dir)
+        if bl_path and not self.get("bootloader", "bootloader_path"):
+            self.set("bootloader", "bootloader_path", bl_path)
+
+    def _auto_detect_and_save(self) -> None:
+        """首次运行: 自动检测所有路径并保存 config.ini"""
+        # 工具链
+        arm_gcc = _find_dir("arm-none-eabi-gcc", ARM_GCC_CANDIDATES)
+        cmake = _find_exe("cmake", CMAKE_CANDIDATES)
+        make = _find_exe("mingw32-make", MAKE_CANDIDATES)
+
+        # 设置节 + 工程解析
+        self._set_defaults()
+        self.reparse_project()
+
+        self.set("toolchain", "arm_gcc_dir", arm_gcc)
+        self.set("toolchain", "cmake_exe", cmake)
+        self.set("toolchain", "make_exe", make)
+
+        self.save()
+
+    def _detect_project_type(self) -> tuple[str, str]:
+        """自动检测工程类型并返回 (type, source_dirs)
+        支持: e2studio (RA), keil, generic
+        扫描策略: 先在根目录查找 .cproject, 再递归搜索子目录 (排除 .git/构建产物)
+        """
+        pr = self._project_root
+        # e2 studio: 先在根目录找, 再递归搜索一级子目录
+        found_cproject: Path | None = pr / ".cproject" if (pr / ".cproject").exists() else None
+        if not found_cproject:
+            for d in pr.iterdir():
+                if d.is_dir() and not d.name.startswith(".") and d.name not in (
+                    "Debug", "Release", "Output", "build", "Build_Tool",
+                ):
+                    candidate = d / ".cproject"
+                    if candidate.exists():
+                        found_cproject = candidate
+                        break
+        if found_cproject:
+            if found_cproject.parent != pr:
+                rel = str(found_cproject.relative_to(pr)).replace("\\", "/")
+                self.set("project", "cproject_path", rel)
+            src = self._parse_e2_source_dirs(found_cproject)
+            return ("e2studio", src)
+        # Keil
+        keil_files = list(pr.glob("*.uvprojx")) + list(pr.glob("*.uvproj"))
+        if keil_files:
+            src = self._parse_keil_source_dirs(keil_files[0])
+            return ("keil", src)
+        # Generic
+        return ("generic", "src")
+
+    def _parse_e2_source_dirs(self, cproject_path: Path) -> str:
+        """从 .cproject XML 解析 <sourceEntries> 获取源码目录"""
+        root = self._project_root  # 已知的工程根目录
+
+        try:
+            import xml.etree.ElementTree as ET
+            tree = ET.parse(str(cproject_path))
+            dirs: list[str] = []
+            for elem in tree.iter():
+                if elem.tag.endswith("sourceEntries"):
+                    for entry in elem.findall("entry"):
+                        name = entry.get("name", "")
+                        if name and name not in dirs:
+                            dirs.append(name)
+            if dirs:
+                existing = [d for d in dirs if (root / d).is_dir()]
+                if existing:
+                    return ",".join(existing)
+        except Exception as e:
+            print(f"[ConfigManager] 警告: .cproject XML 解析失败 ({e}), 回退到常见目录扫描", file=sys.stderr)
+
+        # 回退: 扫描常见目录
+        common = [d for d in ["user", "src", "ra_gen", "ra", "APP", "Core", "Drivers", "Inc", "Src"]
+                  if (root / d).is_dir()]
+        return ",".join(common) if common else "src"
+
+    @staticmethod
+    def _parse_keil_source_dirs(uvprojx_path: Path) -> str:
+        """从 Keil .uvprojx XML 解析源文件目录"""
+        try:
+            import xml.etree.ElementTree as ET
+            tree = ET.parse(str(uvprojx_path))
+            dirs: set[str] = set()
+            for elem in tree.iter():
+                if "FilePath" in (elem.tag or ""):
+                    path = elem.text or ""
+                    parent = str(Path(path).parent) if path else ""
+                    if parent and parent != ".":
+                        dirs.add(parent.split("/")[0] if "/" in parent else parent)
+            if dirs:
+                return ",".join(sorted(dirs))
+        except Exception as e:
+            print(f"[ConfigManager] 警告: .uvprojx XML 解析失败 ({e}), 使用默认目录", file=sys.stderr)
+        return "user,src"
+
+    def _detect_linker_script(self) -> str:
+        """自动扫描 script/ 目录找 .ld 文件"""
+        script_dir = self._project_root / "script"
+        if script_dir.is_dir():
+            ld_files = list(script_dir.glob("*.ld"))
+            if ld_files:
+                return f"script/{ld_files[0].name}"
+        return ""
+
+    def _detect_project_name(self) -> str:
+        """从 .project 文件或目录名获取工程名"""
+        project_file = self._project_root / ".project"
+        if project_file.exists():
+            try:
+                import xml.etree.ElementTree as ET
+                tree = ET.parse(str(project_file))
+                name_el = tree.find("name")
+                if name_el is not None and name_el.text:
+                    return name_el.text.strip()
+            except Exception:
+                pass
+        return self._project_root.name
+
+    def _detect_message_h_dir(self) -> str:
+        """Message.h 统一放在 Build_Tool/ 目录下，由 CMake include 路径包含"""
+        return "Build_Tool"
+
+    def _detect_bootloader(self) -> str:
+        """查找 Brun/ 下已存在的 bootloader hex"""
+        brun = self._script_dir / "Brun"
+        if not brun.exists():
+            return ""
+        for f in sorted(brun.glob("*bootloader*.hex")):
+            return f"Build_Tool/Brun/{f.name}"
+        return ""
+
+    def _set_defaults(self) -> None:
+        """填充默认节和键值"""
+        for section, items in self.DEFAULTS.items():
+            if not self._config.has_section(section):
+                self._config.add_section(section)
+            for key, val in items.items():
+                if not self._config.has_option(section, key):
+                    self._config.set(section, key, val)
+
+    # ---- 读写接口 ----
+    def load(self) -> None:
+        """从 config.ini 加载，并校验工程路径是否与当前环境匹配"""
+        self._config.read(str(self._config_path), encoding="utf-8")
+        self._set_defaults()
+
+        # 检测工程是否迁移: 比较存储的 project_root 与实际检测的路径
+        stored_root = self.get("project", "project_root", "")
+        current_root = str(self._project_root).replace("\\", "/")
+        stored_normalized = stored_root.replace("\\", "/")
+
+        # 检查关键工程文件是否存在于当前目录
+        cproject_rel = self.get("project", "cproject_path", ".cproject")
+        cproject_ok = (self._project_root / cproject_rel).exists()
+        linker_ok = True
+        ls = self.get("project", "linker_script", "")
+        if ls:
+            linker_ok = (self._project_root / ls).is_file()
+
+        # 根目录变化 或 工程文件缺失 → 重新解析
+        if stored_normalized != current_root or not cproject_ok or not linker_ok:
+            if stored_normalized != current_root:
+                print(f"[ConfigManager] 工程根目录已变更: {stored_root} → {self._project_root}", file=sys.stderr)
+            if not cproject_ok:
+                print(f"[ConfigManager] 工程文件不存在: {cproject_rel}, 重新扫描", file=sys.stderr)
+            if not linker_ok and ls:
+                print(f"[ConfigManager] 链接脚本不存在: {ls}, 重新扫描", file=sys.stderr)
+            self.reparse_project()
+            self.save()
+
+    def save(self) -> None:
+        """保存到 config.ini (UTF-8, 带注释, 原子写入: 先写临时文件再替换)"""
+        # 构建文件内容
+        lines: list[str] = []
+        lines.append("# RA BMU Build Tool Configuration")
+        lines.append(f"# Auto-generated: {__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        lines.append("")
+
+        # 节注释
+        section_comments: dict[str, str] = {
+            "project":    "# === Project Settings ===",
+            "build":      "# === Build Settings ===",
+            "output":     "# === Output Settings ===",
+            "message_h":  "# === Message.h Settings ===",
+            "bootloader": "# === Bootloader Settings ===",
+            "toolchain":  "# === Toolchain Settings (auto-detected) ===",
+        }
+
+        with self._lock:
+            for section in self._config.sections():
+                if section in section_comments:
+                    lines.append(section_comments[section])
+                lines.append(f"[{section}]")
+                for key, val in self._config.items(section):
+                    lines.append(f"{key} = {val}")
+                lines.append("")
+
+        # 原子写入: 先写临时文件, 再 os.replace (Windows 也支持原子替换)
+        content = "\n".join(lines)
+        tmp_path = self._config_path.with_suffix(".ini.tmp")
+        tmp_path.write_text(content, encoding="utf-8")
+        os.replace(str(tmp_path), str(self._config_path))
+
+    def get(self, section: str, key: str, fallback: str = "") -> str:
+        """获取配置值 (线程安全)"""
+        with self._lock:
+            return self._config.get(section, key, fallback=fallback)
+
+    def getboolean(self, section: str, key: str, fallback: bool = False) -> bool:
+        """获取布尔配置值 (线程安全)"""
+        with self._lock:
+            return self._config.getboolean(section, key, fallback=fallback)
+
+    def getint(self, section: str, key: str, fallback: int = 0) -> int:
+        """获取整数配置值 (线程安全)"""
+        with self._lock:
+            return self._config.getint(section, key, fallback=fallback)
+
+    def set(self, section: str, key: str, value: str) -> None:
+        """设置配置值 (线程安全)"""
+        with self._lock:
+            if not self._config.has_section(section):
+                self._config.add_section(section)
+            self._config.set(section, key, value)
+
+    def get_path(self, section: str, key: str, relative_to_project: bool = True) -> Path:
+        """获取路径值, 相对路径解析为绝对. 空值返回非存在路径使 exists() 返回 False"""
+        value = self.get(section, key)
+        if not value.strip():
+            return Path("__NONEXISTENT__")  # 确保 exists() 返回 False
+        p = Path(value)
+        if not p.is_absolute() and relative_to_project:
+            return (self._project_root / p).resolve()
+        return Path(str(p).replace("\\", "/"))
+
+    # ---- 属性 ----
+    @property
+    def project_root(self) -> Path:
+        return self._project_root
+
+    @property
+    def project_name(self) -> str:
+        return self.get("project", "project_name", self._project_root.name)
+
+    @property
+    def build_dir(self) -> str:
+        return self.get("build", "build_dir", "Build_Tool/build")
+
+    @property
+    def build_type(self) -> str:
+        return self.get("build", "build_type", "Debug")
+
+    @property
+    def parallel_jobs(self) -> int:
+        return self.getint("build", "parallel_jobs", 0)
+
+    @property
+    def output_dir(self) -> str:
+        return self.get("output", "output_dir", "Output")
+
+    @property
+    def message_h_dir(self) -> str:
+        return self.get("message_h", "message_h_dir", "user")
+
+    @property
+    def config_path(self) -> Path:
+        return self._config_path
+
+
+# ============================================================
+# 便捷函数 (供 gen_cmake.py 导入)
+# ============================================================
+
+_config_instance: ConfigManager | None = None
+
+
+def get_config(project_root: str | Path | None = None) -> ConfigManager:
+    """获取 ConfigManager 单例"""
+    global _config_instance
+    if _config_instance is None:
+        _config_instance = ConfigManager(project_root)
+    return _config_instance
+
+
+def ensure_config(project_root: Path) -> ConfigManager:
+    """确保 config.ini 存在并返回 ConfigManager"""
+    global _config_instance
+    _config_instance = ConfigManager(project_root)
+    return _config_instance
