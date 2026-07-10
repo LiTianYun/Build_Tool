@@ -211,7 +211,11 @@ class ConfigManager:
         # Keil UV4
         keil_uv4 = _which("UV4.exe")
         if not keil_uv4:
-            for candidate in ["C:/Keil_v5/UV4/UV4.exe", "C:/Keil/UV4/UV4.exe"]:
+            for candidate in [
+                "C:/Keil_v5/UV4/UV4.exe",
+                "C:/Keil/UV4/UV4.exe",
+                "C:/Users/" + os.environ.get("USERNAME", "L") + "/AppData/Local/Keil_v5/UV4/UV4.exe",
+            ]:
                 if os.path.isfile(candidate):
                     keil_uv4 = candidate
                     break
