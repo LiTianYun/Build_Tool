@@ -363,6 +363,68 @@ def parse_cproject(project_root: Path) -> dict:
 
     return config
 
+def parse_keil_project(project_root: Path, uvprojx_path: Path) -> dict:
+    """从 Keil .uvprojx XML 提取 include 路径、宏定义和 MCU 信息"""
+    tree = ET.parse(str(uvprojx_path))
+    root_el = tree.getroot()
+
+    config = {
+        "includes": [],
+        "defines": [],
+        "c_flags_extra": [],
+        "linker_script": None,
+        "linker_paths": [],
+        "mcu": "cortex-m4",
+        "optimization": "-O2",
+        "std": "c99",
+    }
+
+    # 遍历所有 <Target> 元素
+    for target in root_el.iter("Target"):
+        # ---- 提取器件型号 → 推断 MCU 架构 ----
+        device_el = target.find(".//Device")
+        if device_el is not None and device_el.text:
+            device = device_el.text.upper()
+            if "HC32F460" in device or "STM32F4" in device:
+                config["mcu"] = "cortex-m4"
+            elif "HC32F4A0" in device:
+                config["mcu"] = "cortex-m4"
+            elif "HC32L" in device:
+                config["mcu"] = "cortex-m0plus"
+            elif "STM32F1" in device:
+                config["mcu"] = "cortex-m3"
+            elif "STM32H7" in device:
+                config["mcu"] = "cortex-m7"
+
+        # ---- 提取 C 编译器 Include 路径 ----
+        for cads in target.iter("Cads"):
+            for vc in cads.iter("VariousControls"):
+                inc_el = vc.find("IncludePath")
+                if inc_el is not None and inc_el.text:
+                    for inc in inc_el.text.split(";"):
+                        inc = inc.strip()
+                        if not inc:
+                            continue
+                        # 解析相对路径 (Keil 用 .\ 开头)
+                        abs_path = str((project_root / inc.replace(".\", "")).resolve())
+                        if abs_path not in config["includes"]:
+                            config["includes"].append(abs_path)
+
+                # ---- 提取预定义宏 ----
+                def_el = vc.find("Define")
+                if def_el is not None and def_el.text:
+                    for d in def_el.text.split(","):
+                        d = d.strip()
+                        if d and d not in config["defines"]:
+                            config["defines"].append(d)
+
+    # 去重
+    config["includes"] = list(dict.fromkeys(config["includes"]))
+    config["defines"] = list(dict.fromkeys(config["defines"]))
+
+    return config
+
+
 
 # ============================================================
 # 源文件扫描
@@ -892,25 +954,31 @@ def main():
         print(f"MCU:        {mcu} | 优化: {config['optimization']} | 标准: C{config['std']}")
         print(f"头文件路径: {len(config['includes'])} 个")
         print(f"预定义宏:   {len(config['defines'])} 个")
-    elif proj_type == "keil":
-        # Keil 工程: 使用 config.ini 中的源码目录 + 默认 ARM GCC 标志
-        config = {
-            "includes": [],
-            "defines": [],
-            "c_flags_extra": [],
-            "linker_script": None,
-            "linker_paths": [],
-            "mcu": "cortex-m4",
-            "optimization": "-O2",
-            "std": "c99",
-        }
+    elif proj_type == "keil" and proj_file and proj_file.exists():
+        # Keil 工程: 解析 .uvprojx 提取 include 路径和宏定义
+        try:
+            config = parse_keil_project(project_root, proj_file)
+        except Exception as e:
+            print(f"解析 .uvprojx 失败: {e}, 使用默认配置")
+            config = {
+                "includes": [],
+                "defines": [],
+                "c_flags_extra": [],
+                "linker_script": None,
+                "linker_paths": [],
+                "mcu": "cortex-m4",
+                "optimization": "-O2",
+                "std": "c99",
+            }
         # 尝试从 config.ini 读取链接脚本
         if cfg:
             ls = cfg.get("project", "linker_script", "")
             if ls and (project_root / ls).is_file():
                 config["linker_script"] = str(project_root / ls)
-        print(f"工程类型:   Keil (ARMCC → GCC 交叉编译)")
+        print(f"工程类型:   Keil (uvprojx → GCC 交叉编译)")
         print(f"MCU:        {config['mcu']} | 优化: {config['optimization']} | 标准: C{config['std']}")
+        print(f"头文件路径: {len(config['includes'])} 个")
+        print(f"预定义宏:   {len(config['defines'])} 个")
     else:
         # generic 或未检测到工程文件: 使用最简配置
         config = {
