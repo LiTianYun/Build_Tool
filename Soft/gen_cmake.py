@@ -419,6 +419,11 @@ def parse_keil_project(project_root: Path, uvprojx_path: Path) -> dict:
                         if d and d not in config["defines"]:
                             config["defines"].append(d)
 
+    # GCC 编译 Keil 工程: 定义 __CC_ARM 让 hc32_common.h 走 ARMCC 分支
+    # CMSIS 的 cmsis_armcc.h 会被 Build_Tool/cmsis_armcc.h 包装器截获, 重定向到 cmsis_gcc.h
+    if "__CC_ARM" not in config["defines"]:
+        config["defines"].append("__CC_ARM")
+
     # 去重
     config["includes"] = list(dict.fromkeys(config["includes"]))
     config["defines"] = list(dict.fromkeys(config["defines"]))
@@ -633,8 +638,10 @@ def generate_cmake(
     lines.append(f"set(CMAKE_C_FLAGS_DEBUG \"-Og -g3\")")            # -Og=调试友好优化, -g3=完整符号
     lines.append(f"set(CMAKE_C_FLAGS_RELEASE \"-O2 -g0\")")          # -O2=速度优化, -g0=无调试符号
     # 基础 flags (DEBUG/RELEASE 在此基础上叠加)
+    # Keil 工程 GCC 兼容头文件 (包含 __CC_ARM + CMSIS 重定向)
+    keil_compat = "-include ${CMAKE_CURRENT_SOURCE_DIR}/gcc_compat.h" if "__CC_ARM" in config.get("defines", []) else ""
     lines.append(f"set(CMAKE_C_FLAGS \"${{COMMON_FLAGS}} "
-                 f"-std={config['std']} -finput-charset=UTF-8 -fcommon {warn_flags}\")")
+                 f"-std={config['std']} -finput-charset=UTF-8 -fcommon {warn_flags} {keil_compat}\")")
     lines.append("")
 
     # ---- ASM 编译器标志 ----
@@ -660,21 +667,23 @@ def generate_cmake(
             inc_cmake = "../" + inc_cmake
         lines.append(f"include_directories({inc_cmake})")
 
-    # extra_includes: 用户手动添加的外部头文件路径 (如 CMSIS)
-    cfg = _lazy_config()
-    if cfg:
-        extra = cfg.get("project", "extra_includes", "")
-        if extra:
-            lines.append("")
-            lines.append("# ============ 外部头文件路径 (extra_includes) ============")
-            for ei in extra.split(";"):
-                ei = ei.strip()
-                if not ei:
-                    continue
-                ei_cmake = path_to_cmake(ei)
-                if not re.match(r'^[A-Za-z]:', ei_cmake) and not ei_cmake.startswith(("/", "${")):
-                    ei_cmake = "../" + ei_cmake
-                lines.append(f"include_directories({ei_cmake})")
+    # 自动添加 source_dirs 中含 .h 的目录为 include 路径
+    auto_inc_dirs: list[str] = []
+    for sd in _get_source_dirs():
+        sd_path = project_root / sd
+        if not sd_path.is_dir():
+            continue
+        # 递归查找 .h 文件所在目录
+        for hf in sd_path.rglob("*.h"):
+            h_dir = str(hf.parent.relative_to(project_root)).replace("\\", "/")
+            if h_dir not in auto_inc_dirs and h_dir not in rel_includes:
+                auto_inc_dirs.append(h_dir)
+    if auto_inc_dirs:
+        lines.append("")
+        lines.append("# ============ 源码目录中自动发现的头文件路径 ============")
+        for ad in auto_inc_dirs:
+            ad_cmake = path_to_cmake(ad)
+            lines.append(f"include_directories(../{ad_cmake})")
 
     lines.append("")
 
@@ -694,7 +703,7 @@ def generate_cmake(
         lines.append(f"    \"../{sd_cmake}/*.S\"")
         lines.append(")")
         lines.append(f"list(FILTER {var_name}_SOURCES EXCLUDE REGEX "
-                     f"\"(Debug/|Output/|build/|Brun/)\")")
+                     f"\"(Debug/|Output/|build/|Brun/|startup_)\")")
         lines.append("")
 
     # 合并源文件
@@ -703,6 +712,11 @@ def generate_cmake(
         if (project_root / sd).is_dir():
             var_name = sd.upper().replace("\\", "_").replace("/", "_").replace("-", "_")
             src_vars.append(f"${{{var_name}_SOURCES}}")
+
+    # GCC 启动文件 (Build_Tool/startup_*_gcc.S)
+    gcc_startup = sorted(project_root.glob("Build_Tool/startup_*_gcc.S"))
+    if gcc_startup:
+        src_vars.append(f"\"${{CMAKE_SOURCE_DIR}}/{gcc_startup[0].name}\"")
 
     lines.append("# ============ 合并源文件 ============")
     lines.append(f"set(ALL_SOURCES {' '.join(src_vars)})")
