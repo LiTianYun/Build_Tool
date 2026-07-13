@@ -241,7 +241,7 @@ def cmd_build(
         Output.step("Keil 编译中 (UV4.exe)")
         log_file = pr / _TOOL / "build" / "_keil_build.log"
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
+        cmd = [uv4, "-b" if not clean else "-r", str(uvprojx), "-j0", "-o", str(log_file)]
         proc = subprocess.Popen(cmd, cwd=str(pr))
 
         warnings = 0

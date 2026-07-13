@@ -406,7 +406,8 @@ class BuildWorker(QThread):
         log_file.parent.mkdir(parents=True, exist_ok=True)
         if log_file.exists():
             log_file.unlink()
-        cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
+        rebuild = self._clean_first
+        cmd = [uv4, "-b" if not rebuild else "-r", str(uvprojx), "-j0", "-o", str(log_file)]
         self._emit_cmd(cmd)
         self._emit("正在启动 Keil 编译器... (UV4.exe 初始化需要 2~4 秒)")
 
