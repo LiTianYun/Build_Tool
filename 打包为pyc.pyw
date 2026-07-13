@@ -38,6 +38,27 @@ else:
     from ra_build_tool import main as gui_main; gui_main()
 """)
 
+# bat 兼容接口
+for name in ["Begin.bat", "Brun.bat"]:
+    src = ROOT / name
+    if src.exists():
+        shutil.copy2(src, OUT)
+
+# AI_README
+(OUT / "AI_README.md").write_text("""\
+# Build_Tool — AI Agent Interface
+
+## CLI
+  python build_tool.pyw [OPTIONS]
+  build_tool.pyw --status       Query toolchain
+  build_tool.pyw --json         JSON output
+  build_tool.pyw --clean        Clean rebuild
+  build_tool.pyw -p <path>      Project path
+
+## Exit Codes
+  0 = Success / 1 = Build failed / 2 = Config error
+""")
+
 print(f"Done -> {OUT}")
 for f in sorted(OUT.rglob("*")):
     if f.is_file():
