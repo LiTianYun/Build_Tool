@@ -496,7 +496,7 @@ class BuildWorker(QThread):
         out = pr / output_dir
         out.mkdir(parents=True, exist_ok=True)
 
-        srec = Path(_script_dir).parent / "Brun" / "srec_cat.exe"
+        srec = Path(_script_dir).parent / "srec_cat.exe"
 
         # Step 5a: 生成 .s19
         if self._config.getboolean("output", "generate_s19", fallback=True):

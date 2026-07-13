@@ -135,7 +135,7 @@ class ConfigManager:
             "auto_timestamp": "true",
         },
         "bootloader": {
-            "bootloader_path": "Build_Tool/Brun/bootloader.hex",
+            "bootloader_path": "Build_Tool/bootloader.hex",
             "bootloader_original": "",
         },
         "toolchain": {
@@ -384,12 +384,11 @@ class ConfigManager:
         return "Build_Tool"
 
     def _detect_bootloader(self) -> str:
-        """查找 Brun/ 下已存在的 bootloader hex"""
-        brun = self._script_dir / "Brun"
-        if not brun.exists():
+        """查找 Build_Tool/ 下已存在的 bootloader hex"""
+        if not self._script_dir.exists():
             return ""
-        for f in sorted(brun.glob("*bootloader*.hex")):
-            return f"Build_Tool/Brun/{f.name}"
+        for f in sorted(self._script_dir.glob("*bootloader*.hex")):
+            return f"Build_Tool/{f.name}"
         return ""
 
     def _set_defaults(self) -> None:

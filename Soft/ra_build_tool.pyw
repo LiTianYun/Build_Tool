@@ -956,13 +956,13 @@ class ConfigTab(QWidget):
     def _import_bl(self) -> None:
         f, _ = QFileDialog.getOpenFileName(self, "导入 Bootloader HEX", "", "HEX 文件 (*.hex);;所有文件 (*)")
         if f:
-            dest = self._config._script_dir / "Brun" / "bootloader.hex"
+            dest = self._config._script_dir / "bootloader.hex"
             dest.parent.mkdir(parents=True, exist_ok=True)  # 确保 Brun/ 目录存在
             shutil.copy(f, dest)
-            self._config.set("bootloader", "bootloader_path", "Build_Tool/Brun/bootloader.hex")
+            self._config.set("bootloader", "bootloader_path", "Build_Tool/bootloader.hex")
             self._config.set("bootloader", "bootloader_original", f)
             self._config.save()
-            self._bl_path.setText("Build_Tool/Brun/bootloader.hex")
+            self._bl_path.setText("Build_Tool/bootloader.hex")
             self._merge_bl.setChecked(True)
             QMessageBox.information(self, "Bootloader", f"已导入: {dest.name}")
 

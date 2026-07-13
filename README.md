@@ -96,12 +96,11 @@ Build_Tool/
 │
 ├── Message.h              # 构建时间戳 (由 gen_timestamp.py 自动生成)
 
-├── Brun/                  # Flash & e2 studio compatibility
-│   ├── srec_cat.exe       # SRecord hex converter
-│   ├── bootloader.hex     # Bootloader (imported by user)
-│   ├── *.jflash           # J-Flash project
-│   ├── Begin.bat          # e2 studio pre-build stub → Soft/gen_timestamp.py
-│   └── Brun.bat           # e2 studio post-build stub → Soft/post_build.py
+├── srec_cat.exe           # SRecord hex converter
+├── bootloader.hex         # Bootloader (imported by user)
+├── *.jflash               # J-Flash project
+├── Begin.bat              # e2 studio pre-build stub → Soft/gen_timestamp.py
+├── Brun.bat               # e2 studio post-build stub → Soft/post_build.py
 │
 └── build/                 # CMake output (.elf, .hex)
 ```
@@ -111,8 +110,8 @@ Build_Tool/
 e2 studio `.cproject` pre/post-build steps remain unchanged:
 
 ```
-prebuildStep="call ..\Build_Tool\Brun\Begin.bat ..\ ${ProjName}"
-postbuildStep="call ..\Build_Tool\Brun\Brun.bat ..\ ${ProjName}"
+prebuildStep="call ..\Build_Tool\Begin.bat ..\ ${ProjName}"
+postbuildStep="call ..\Build_Tool\Brun.bat ..\ ${ProjName}"
 ```
 
 These `.bat` stubs delegate to `Soft/gen_timestamp.py` and `Soft/post_build.py`.

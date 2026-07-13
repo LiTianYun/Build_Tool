@@ -28,7 +28,7 @@ if _script_dir not in sys.path:
 
 from config_manager import get_config
 
-SREC_CAT = "Brun/srec_cat.exe"
+SREC_CAT = "srec_cat.exe"
 
 
 def post_build(
@@ -98,7 +98,7 @@ def post_build(
 
     # Step 2: 合并 bootloader
     if merge_bootloader:
-        # 查找 bootloader (优先 config.ini, 否则 Brun/ 下搜索)
+        # 查找 bootloader (优先 config.ini, 否则 Build_Tool/ 下搜索)
         bl_path = None
         try:
             cfg = get_config(project_root)
@@ -108,8 +108,8 @@ def post_build(
         except Exception:
             pass
         if not bl_path:
-            brun_dir = project_root / "Build_Tool" / "Brun"
-            bl_candidates = sorted(brun_dir.glob("*bootloader*.hex"))
+            bt_dir = project_root / "Build_Tool"
+            bl_candidates = sorted(bt_dir.glob("*bootloader*.hex"))
             if bl_candidates:
                 bl_path = bl_candidates[0]
 

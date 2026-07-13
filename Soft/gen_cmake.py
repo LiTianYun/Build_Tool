@@ -76,7 +76,7 @@ EXCLUDE_PATTERNS = [
     r"(^|[/\\])Output[/\\]",
     r"(^|[/\\])build[/\\]",
     r"(^|[/\\])\.e2studio[/\\]",
-    r"(^|[/\\])Brun[/\\]",
+    r"(^|[/\\])\.git[/\\]",
 ]
 
 # 可能的 CMake 安装路径 (Windows)
@@ -710,7 +710,7 @@ def generate_cmake(
         lines.append(f"    \"../{sd_cmake}/*.S\"")
         lines.append(")")
         lines.append(f"list(FILTER {var_name}_SOURCES EXCLUDE REGEX "
-                     f"\"(Debug/|Output/|build/|Brun/|startup_)\")")
+                     f"\"(Debug/|Output/|build/|startup_)\")")
         lines.append("")
 
     # 合并源文件
