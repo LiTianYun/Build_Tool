@@ -174,8 +174,8 @@ class ConfigManager:
         else:
             self._project_root = self._detect_project_root()
 
-        # config.ini 位于 Build_Tool/ 内
-        self._config_path = self._script_dir / "config.ini"
+        # config.ini 位于 Soft/ 内 (和 Python 源码同目录)
+        self._config_path = Path(__file__).resolve().parent / "config.ini"
 
         if self._config_path.exists():
             self.load()

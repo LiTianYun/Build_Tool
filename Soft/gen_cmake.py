@@ -671,10 +671,10 @@ def generate_cmake(
     lines.append("include_directories(${CMAKE_CURRENT_SOURCE_DIR})")
     for inc in rel_includes:
         inc_cmake = path_to_cmake(inc)
-        # 相对路径需要 ../ 前缀 (CMakeLists.txt 在 Build_Tool/ 中)
+        # 相对路径需要 ../ 前缀 (CMakeLists.txt 在 Build_Tool/build/ 中)
         # 匹配任意盘符 (C:, D:, E: 等)
         if not re.match(r'^[A-Za-z]:', inc_cmake) and not inc_cmake.startswith(("/", "${")):
-            inc_cmake = "../" + inc_cmake
+            inc_cmake = "../../" + inc_cmake
         lines.append(f"include_directories({inc_cmake})")
 
     # 自动添加 source_dirs 中含 .h 的目录为 include 路径
@@ -693,14 +693,14 @@ def generate_cmake(
         lines.append("# ============ 源码目录中自动发现的头文件路径 ============")
         for ad in auto_inc_dirs:
             ad_cmake = path_to_cmake(ad)
-            lines.append(f"include_directories(../{ad_cmake})")
+            lines.append(f"include_directories(../../{ad_cmake})")
 
     lines.append("")
 
     # ---- 源文件 ----
     lines.append("# ============ 源文件 (CONFIGURE_DEPENDS 自动发现) ============")
     lines.append("# 每目录一个 GLOB — 文件增减后 cmake --build 自动重新扫描")
-    lines.append("# 路径以 ../ 开头 (CMakeLists.txt 在 Build_Tool/ 中)")
+    lines.append("# 路径以 ../ 开头 (CMakeLists.txt 在 Build_Tool/build/ 中)")
 
     for sd in _get_source_dirs():
         if not (project_root / sd).is_dir():
@@ -837,7 +837,7 @@ def build_project(
     env: dict | None = None,
 ) -> bool:
     """运行 CMake 配置 + 编译"""
-    cmake_file = project_root / _TOOL / "CMakeLists.txt"
+    cmake_file = project_root / _TOOL / "build" / "CMakeLists.txt"
     if not cmake_file.exists():
         print("错误: CMakeLists.txt 不存在, 请先运行 --generate")
         return False
@@ -852,7 +852,7 @@ def build_project(
     # ---- CMake 配置 ----
     cmd_configure = [
         cmake_exe, "-G", generator,
-        "-S", str(project_root / _TOOL), "-B", str(build_path),
+        "-S", str(project_root / _TOOL / "build"), "-B", str(build_path),
         "-DCMAKE_COLOR_DIAGNOSTICS=ON",
     ]
     print("[CMake] 配置中...")
@@ -1057,7 +1057,7 @@ def main():
         print(cmake_content)
         return
 
-    cmake_path = project_root / _TOOL / "CMakeLists.txt"
+    cmake_path = project_root / _TOOL / "build" / "CMakeLists.txt"
     cmake_path.parent.mkdir(parents=True, exist_ok=True)
     cmake_path.write_text(cmake_content, encoding="utf-8")
     print(f"\n[OK] 已生成: {cmake_path}")

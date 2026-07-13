@@ -239,7 +239,7 @@ def cmd_build(
             return False
 
         Output.step("Keil 编译中 (UV4.exe)")
-        log_file = pr / _TOOL / "_keil_build.log"
+        log_file = pr / _TOOL / "build" / "_keil_build.log"
         cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
         proc = subprocess.Popen(cmd, cwd=str(pr))
 
@@ -355,7 +355,7 @@ def cmd_build(
             pass
 
     r = subprocess.run(
-        [cmake_exe, "-G", generator, "-S", str(pr / _TOOL), "-B", str(build_path),
+        [cmake_exe, "-G", generator, "-S", str(pr / _TOOL / "build"), "-B", str(build_path),
          "-DCMAKE_COLOR_DIAGNOSTICS=ON"],
         cwd=str(pr),
         capture_output=True,

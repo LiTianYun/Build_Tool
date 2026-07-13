@@ -279,7 +279,7 @@ class BuildWorker(QThread):
         cmd = [
             cmake_exe,
             "-G", generator,
-            "-S", str(self._config.project_root / _TOOL),
+            "-S", str(self._config.project_root / _TOOL / "build"),
             "-B", str(build_path),
             "-DCMAKE_COLOR_DIAGNOSTICS=ON",
         ]
@@ -411,7 +411,7 @@ class BuildWorker(QThread):
 
         # UV4 是 GUI 程序, stdout=PIPE 捕获不到, 用 -o 输出到文件再实时读取
         # 先删除旧日志, UV4 -o 是追加模式, 不清会导致日志累积
-        log_file = pr / _TOOL / "_keil_build.log"
+        log_file = pr / _TOOL / "build" / "_keil_build.log"
         if log_file.exists():
             log_file.unlink()
         cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
@@ -498,7 +498,7 @@ class BuildWorker(QThread):
         out = pr / output_dir
         out.mkdir(parents=True, exist_ok=True)
 
-        srec = Path(_script_dir).parent / "srec_cat.exe"
+        srec = Path(_script_dir) / "srec_cat.exe"
 
         # Step 5a: 生成 .s19
         if self._config.getboolean("output", "generate_s19", fallback=True):

@@ -80,9 +80,9 @@ def post_build(
     out_dir = project_root / output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    srec = project_root / _TOOL / SREC_CAT
+    srec = project_root / _TOOL / "Soft" / SREC_CAT
     if not srec.exists():
-        srec = Path(_tool_dir) / SREC_CAT
+        srec = _script_dir / SREC_CAT
     if not srec.exists():
         print(f"[PostBuild] ERROR: srec_cat.exe not found", file=sys.stderr)
         return False
