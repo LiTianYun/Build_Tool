@@ -3,10 +3,13 @@
 ## Quick Start
 
 ```bash
-python Build_Tool/Soft/build.py                    # CLI build
-# or double-click (zero console):
-Build_Tool/start_gui.vbs                           # VBS — 无命令行窗口
-Build_Tool/start_gui.bat                           # BAT — 备选
+# 双击启动 GUI (无命令行窗口):
+Build_Tool/build_tool.pyw
+
+# CLI (AI agent / 命令行):
+python Build_Tool/Soft/build.py --json
+python Build_Tool/Soft/build.py --status
+python Build_Tool/build_tool.pyw --status
 ```
 
 ---
