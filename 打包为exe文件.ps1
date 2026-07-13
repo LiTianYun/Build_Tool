@@ -8,7 +8,7 @@
 
 $ProjectRoot = $PSScriptRoot
 $SoftDir     = Join-Path $ProjectRoot "Soft"
-$OutDir      = Join-Path $ProjectRoot "out" "Build_Tool"
+$OutDir      = Join-Path (Join-Path $ProjectRoot "out") "Build_Tool"
 $AppName     = "build_tool"
 
 function Write-Step { param($msg) Write-Host ""; Write-Host $msg -ForegroundColor Cyan }
@@ -91,82 +91,37 @@ Write-OK "Stubs copied"
 
 # ---- Write AI_README.md ----
 Write-Step "[Generate] AI_README.md"
-$aiReadme = @"
-# Build_Tool.exe — AI Agent Interface
+$README_PATH = Join-Path $OutDir "AI_README.md"
+@"
+# Build_Tool.exe - AI Agent Interface
 
 ## Usage
-
-```bash
-build_tool.exe                         # Incremental build
-build_tool.exe --clean                 # Clean rebuild
-build_tool.exe --json                  # JSON output
-build_tool.exe --status                # Toolchain status
-build_tool.exe --status --json         # Status as JSON
-build_tool.exe --generate-only         # Only generate CMakeLists.txt
-build_tool.exe --timestamp             # Only update Message.h
-build_tool.exe -p <path>               # Override project root
-```
+  build_tool.exe                         # Incremental build
+  build_tool.exe --clean                 # Clean rebuild
+  build_tool.exe --json                  # JSON output
+  build_tool.exe --status                # Toolchain status
+  build_tool.exe --status --json         # Status as JSON
+  build_tool.exe --generate-only         # Only generate CMakeLists.txt
+  build_tool.exe --timestamp             # Only update Message.h
+  build_tool.exe --post-build            # Only run post-build (srec_cat)
+  build_tool.exe -p <path>               # Override project root
 
 ## Exit Codes
+  0 = Success
+  1 = Build failed (compile/link error)
+  2 = Config error (missing toolchain)
 
-| Code | Meaning |
-|------|---------|
-| 0    | Success |
-| 1    | Build failed (compile/link error) |
-| 2    | Config error (missing toolchain) |
+## JSON Output (--json)
+  {"success":true,"exit_code":0,"warnings":8,"errors":0,"elapsed_ms":12345}
 
-## --json Output
-
-```json
-{
-  "success": true,
-  "exit_code": 0,
-  "warnings": 8,
-  "errors": 0,
-  "elapsed_ms": 12345,
-  "elf_path": "...",
-  "hex_path": "...",
-  "output_files": ["..."],
-  "steps": [...]
-}
-```
-
-## --status Output
-
-```json
-{
-  "project_root": "...",
-  "project_name": "...",
-  "toolchain": {
-    "arm_gcc": {"found": true, "path": "..."},
-    "cmake": {"found": true, "path": "..."}
-  },
-  "total_source_files": 64,
-  "build_dir": "...",
-  "has_elf": true,
-  "has_hex": true
-}
-```
+## Status Output (--status)
+  {"project_root":"...","toolchain":{"arm_gcc":{"found":true}},"total_source_files":64}
 
 ## Auto-detection
-
-On first run, `config.ini` is auto-generated in the exe directory.
-Tool automatically detects e2studio (.cproject) or Keil (.uvprojx) project type.
-For Keil projects, UV4.exe is invoked instead of CMake+GCC.
-
-## File Layout (relative to exe)
-
-```
-build_tool.exe          # CLI entry
-srec_cat.exe            # SRecord converter
-config.ini              # Auto-generated (or copy from another project)
-Message.h               # Auto-generated each build
-CMakeLists.txt           # Auto-generated each build
-build/                   # CMake outputs
-Output/                  # s19/hex outputs
-```
-"@
-$aiReadme | Set-Content -Path (Join-Path $OutDir "AI_README.md") -Encoding UTF8
+  Tool auto-detects e2studio (.cproject) or Keil (.uvprojx) project type.
+  config.ini is auto-generated on first run.
+  For Keil projects, UV4.exe is invoked instead of CMake+GCC.
+"@ | Set-Content -Path $README_PATH -Encoding UTF8
 Write-OK "AI_README.md generated"
 
 # ---- Cleanup PyInstaller temp files ----
