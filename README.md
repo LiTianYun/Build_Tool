@@ -4,9 +4,9 @@
 
 ```bash
 python Build_Tool/Soft/build.py                    # CLI build
-python Build_Tool/Soft/ra_build_tool.py            # GUI
-# or double-click:
-Build_Tool/start_gui.bat                           # Launch GUI
+# or double-click (zero console):
+Build_Tool/start_gui.vbs                           # VBS — 无命令行窗口
+Build_Tool/start_gui.bat                           # BAT — 备选
 ```
 
 ---
@@ -84,7 +84,8 @@ python Build_Tool/Soft/build.py [OPTIONS]
 ├── CMakeLists.txt          # CMake 构建配置 (由 gen_cmake.py 自动生成)
 ├── Message.h               # 构建时间戳 (由 gen_timestamp.py 自动生成)
 ├── README.md
-├── start_gui.bat           # Double-click to launch GUI
+├── start_gui.vbs           # 双击启动 GUI (零命令行窗口)
+├── start_gui.bat           # 备选启动方式
 ├── Begin.bat               # e2 studio pre-build stub → Soft/gen_timestamp.py
 ├── Brun.bat                # e2 studio post-build stub → Soft/post_build.py
 │
