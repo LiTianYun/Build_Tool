@@ -38,9 +38,9 @@ else:
     from ra_build_tool import main as gui_main; gui_main()
 """)
 
-# bat 兼容接口
+# bat 兼容接口 (从 Soft/ 复制)
 for name in ["Begin.bat", "Brun.bat"]:
-    src = ROOT / name
+    src = SOFT / name
     if src.exists():
         shutil.copy2(src, OUT)
 
