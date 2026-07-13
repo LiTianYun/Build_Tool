@@ -403,6 +403,7 @@ class BuildWorker(QThread):
         # UV4 是 GUI 程序, stdout=PIPE 捕获不到, 用 -o 输出到文件再实时读取
         # 先删除旧日志, UV4 -o 是追加模式, 不清会导致日志累积
         log_file = pr / _TOOL / "build" / "_keil_build.log"
+        log_file.parent.mkdir(parents=True, exist_ok=True)
         if log_file.exists():
             log_file.unlink()
         cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
