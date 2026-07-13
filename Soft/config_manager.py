@@ -138,8 +138,7 @@ class ConfigManager:
             "auto_timestamp": "true",
         },
         "bootloader": {
-            "bootloader_path": f"{_TOOL_DIR}/bootloader.hex",
-            "bootloader_original": "",
+            "bootloader_path": "",
         },
         "toolchain": {
             "arm_gcc_dir": "",
