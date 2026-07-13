@@ -46,33 +46,34 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-OK "PyInstaller ready"
 
-# ---- Clean ----
-Write-Step "[Clean] Previous artifacts"
-$distDir  = Join-Path $ProjectRoot "dist"
-$buildDir = Join-Path $ProjectRoot "build"
-$specFile = Join-Path $ProjectRoot "$AppName.spec"
-@($distDir, $buildDir) | ForEach-Object { if (Test-Path $_) { Remove-Item $_ -Recurse -Force } }
-if (Test-Path $specFile) { Remove-Item $specFile -Force }
-if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
-New-Item -Path $OutDir -ItemType Directory -Force | Out-Null
-Write-OK "Cleaned"
+# ---- 仅在 --clean 参数时清除缓存 ----
+$doClean = $args -contains "--clean"
+if ($doClean) {
+    Write-Step "[Clean] PyInstaller cache"
+    $distDir  = Join-Path $ProjectRoot "dist"
+    $buildDir = Join-Path $ProjectRoot "build"
+    $specFile = Join-Path $ProjectRoot "$AppName.spec"
+    @($distDir, $buildDir) | ForEach-Object { if (Test-Path $_) { Remove-Item $_ -Recurse -Force } }
+    if (Test-Path $specFile) { Remove-Item $specFile -Force }
+    Write-OK "Cache cleaned"
+}
 
-# ---- PyInstaller: 单文件 EXE (CLI 入口) ----
+# ---- Ensure out/ exists (don't delete existing files) ----
+if (-not (Test-Path $OutDir)) { New-Item -Path $OutDir -ItemType Directory -Force | Out-Null }
+
+# ---- PyInstaller: 单文件 EXE (CLI 入口, 不带 --clean 加快增量编译) ----
 Write-Step "[Build] PyInstaller --onefile"
 Push-Location $SoftDir
 try {
     $pyiArgs = @(
-        "build.py", "--onefile", "--clean",
+        "build.py", "--onefile",
         "--name", $AppName,
         "--noconfirm",
         "--hidden-import", "config_manager",
         "--hidden-import", "gen_cmake",
         "--hidden-import", "gen_timestamp",
         "--hidden-import", "post_build",
-        "--hidden-import", "build_worker",
-        "--hidden-import", "ra_build_tool",
-        "--collect-all", "PySide6",
-        "--exclude-module", "config.ini"
+        "--hidden-import", "build_worker"
     )
     & $PythonExe -m PyInstaller @pyiArgs
     if ($LASTEXITCODE -ne 0) { Write-Err "PyInstaller failed" }
@@ -80,25 +81,14 @@ try {
 finally { Pop-Location }
 Write-OK "Build complete"
 
-# ---- Copy EXE to out/ ----
+# ---- Copy EXE to out/ (仅替换 exe) ----
 Write-Step "[Copy] EXE → out/Build_Tool/"
 $distPath = Join-Path $SoftDir "dist"
-Copy-Item -Path (Join-Path $distPath "$AppName.exe") -Destination $OutDir -Force
-Write-OK "EXE copied"
-
-# ---- Copy srec_cat.exe to out/ ----
-Write-Step "[Copy] srec_cat.exe"
-Copy-Item -Path (Join-Path $SoftDir "srec_cat.exe") -Destination $OutDir -Force
-Write-OK "srec_cat.exe copied"
-
-# ---- Copy Begin.bat / Brun.bat (e2 studio stubs) ----
-Write-Step "[Copy] e2 studio stubs"
-$stubs = @("Begin.bat", "Brun.bat")
-foreach ($s in $stubs) {
-    $src = Join-Path $ProjectRoot $s
-    if (Test-Path $src) { Copy-Item $src -Destination $OutDir -Force }
-}
-Write-OK "Stubs copied"
+$newExe = Join-Path $distPath "$AppName.exe"
+if (Test-Path $newExe) {
+    Copy-Item -Path $newExe -Destination $OutDir -Force
+    Write-OK "build_tool.exe updated"
+} else { Write-Err "EXE not found at $newExe" }
 
 # ---- Write AI_README.md ----
 Write-Step "[Generate] AI_README.md"
