@@ -740,13 +740,13 @@ def generate_cmake(
 
     # ---- 链接器 ----
     lines.append("# ============ 链接器设置 ============")
-    lines.append(f"set(LINKER_SCRIPT \"${{CMAKE_SOURCE_DIR}}/../../{linker_script_rel}\")")
+    lines.append(f"set(LINKER_SCRIPT \"${{CMAKE_SOURCE_DIR}}/../{linker_script_rel}\")")
 
     # 库搜索路径 — 必须用绝对路径, 否则 CMake 以 build/ 为基准
     for lp in config.get("linker_paths", []):
         try:
             lp_rel = str(Path(lp).relative_to(project_root)).replace("\\", "/")
-            lines.append(f"link_directories(${{CMAKE_SOURCE_DIR}}/../../{lp_rel})")
+            lines.append(f"link_directories(${{CMAKE_SOURCE_DIR}}/../{lp_rel})")
         except ValueError:
             lines.append(f"link_directories({lp.replace(chr(92), '/')})")
 
@@ -755,7 +755,7 @@ def generate_cmake(
     for lp in config.get("linker_paths", []):
         try:
             lp_rel = str(Path(lp).relative_to(project_root)).replace("\\", "/")
-            linker_l_paths += f" -L${{CMAKE_SOURCE_DIR}}/../../{lp_rel}"
+            linker_l_paths += f" -L${{CMAKE_SOURCE_DIR}}/../{lp_rel}"
         except ValueError:
             linker_l_paths += f" -L{lp.replace(chr(92), '/')}"
 
