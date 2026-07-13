@@ -38,6 +38,11 @@ else:
     from ra_build_tool import main as gui_main; gui_main()
 """)
 
+# srec_cat.exe (后处理工具, 放到 Soft/ 中与源码布局一致)
+srec_src = SOFT / "srec_cat.exe"
+if srec_src.exists():
+    shutil.copy2(srec_src, out_soft / "srec_cat.exe")
+
 # bat 兼容接口 (从 Soft/ 复制)
 for name in ["Begin.bat", "Brun.bat"]:
     src = SOFT / name
