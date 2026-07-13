@@ -88,10 +88,10 @@ class BuildWorker(QThread):
     def _run_cancellable(
         self, cmd: list[str], cwd: str | None = None, env: dict | None = None
     ) -> tuple[int, str, str]:
-        """运行命令，支持取消: 使用 Popen + 轮询，每 100ms 检查 _cancel_requested"""
+        """运行命令，支持取消: 使用 Popen + 轮询, 每 100ms 检查 _cancel_requested"""
         proc = subprocess.Popen(
             cmd, cwd=cwd, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,  # stderr 合并到 stdout 防管道死锁
             text=True, encoding="utf-8", errors="replace",
         )
         self._proc = proc
@@ -224,7 +224,7 @@ class BuildWorker(QThread):
     # ---- Step 2: gen_cmake.py ----
     def _run_gen_cmake(self) -> bool:
         """运行 gen_cmake.py 生成 CMakeLists.txt"""
-        script = self._config._script_dir / "Soft" / "gen_cmake.py"
+        script = Path(_script_dir) / "gen_cmake.py"
         cmd = [
             sys.executable, str(script),
             "-p", str(self._config.project_root),
@@ -495,7 +495,7 @@ class BuildWorker(QThread):
         out = pr / output_dir
         out.mkdir(parents=True, exist_ok=True)
 
-        srec = self._config._script_dir / "Brun" / "srec_cat.exe"
+        srec = Path(_script_dir).parent / "Brun" / "srec_cat.exe"
 
         # Step 5a: 生成 .s19
         if self._config.getboolean("output", "generate_s19", fallback=True):

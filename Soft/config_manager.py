@@ -93,7 +93,7 @@ def _find_keil_uv4() -> str:
     for candidate in [
         "C:/Keil_v5/UV4/UV4.exe",
         "C:/Keil/UV4/UV4.exe",
-        "C:/Users/" + os.environ.get("USERNAME", "L") + "/AppData/Local/Keil_v5/UV4/UV4.exe",
+        os.environ.get("LOCALAPPDATA", "C:/Users/L/AppData/Local") + "/Keil_v5/UV4/UV4.exe",
     ]:
         if os.path.isfile(candidate):
             return candidate
@@ -146,11 +146,14 @@ class ConfigManager:
         },
     }
 
+    _singleton_lock = threading.Lock()
+
     # ---- 构造 ----
     def __new__(cls, *args: Any, **kwargs: Any) -> ConfigManager:
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance._initialized = False
+        with cls._singleton_lock:
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+                cls._instance._initialized = False
         return cls._instance
 
     def __init__(self, project_root: str | Path | None = None):
@@ -492,6 +495,11 @@ class ConfigManager:
         if not p.is_absolute() and relative_to_project:
             return (self._project_root / p).resolve()
         return Path(str(p).replace("\\", "/"))
+
+    def set_project_root(self, path: Path) -> None:
+        """线程安全地设置工程根目录"""
+        with self._lock:
+            self._project_root = path
 
     # ---- 属性 ----
     @property

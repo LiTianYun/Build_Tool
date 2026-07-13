@@ -900,7 +900,7 @@ class ConfigTab(QWidget):
         d = QFileDialog.getExistingDirectory(self, "选择工程根目录", self._proj_root.text())
         if d:
             self._proj_root.setText(d)
-            self._config._project_root = Path(d)
+            self._config.set_project_root(Path(d))
             self._refresh_after_rescan()
             # 自动弹窗显示结果
             QMessageBox.information(self, "工程已更新",
@@ -910,7 +910,7 @@ class ConfigTab(QWidget):
 
     def _auto_scan_project(self):
         """在工程根目录中自动搜索工程文件并解析"""
-        self._config._project_root = Path(self._proj_root.text())
+        self._config.set_project_root(Path(self._proj_root.text()))
         self._refresh_after_rescan()
         QMessageBox.information(self, "搜索完成",
             f"工程类型: {self._config.get('project','project_type')}\n"

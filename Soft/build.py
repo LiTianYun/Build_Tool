@@ -131,6 +131,8 @@ def cmd_status(config: ConfigManager) -> dict:
         found_in_path = False
         # 先搜 PATH
         for d in os.environ.get("PATH", "").split(os.pathsep):
+            if not d:  # 跳过空 PATH 条目
+                continue
             candidate = Path(d) / exe_name
             if candidate.is_file():
                 exe_path = str(candidate)
@@ -166,12 +168,12 @@ def cmd_status(config: ConfigManager) -> dict:
     # 产物
     build_dir = pr / config.build_dir
     info["build_dir"] = str(build_dir)
+    info["has_elf"] = False
+    info["has_hex"] = False
     info["build_exists"] = build_dir.exists()
     if build_dir.exists():
-        elfs = list(build_dir.glob("*.elf"))
-        hexs = list(build_dir.glob("*.hex"))
-        info["has_elf"] = len(elfs) > 0
-        info["has_hex"] = len(hexs) > 0
+        info["has_elf"] = len(list(build_dir.glob("*.elf"))) > 0
+        info["has_hex"] = len(list(build_dir.glob("*.hex"))) > 0
 
     return info
 
@@ -228,8 +230,8 @@ def cmd_build(
             return False
 
         proj_file = config.get("project", "cproject_path", "")
-        uvprojx = pr / proj_file
-        if not uvprojx.exists():
+        uvprojx = pr / proj_file if proj_file else None
+        if not uvprojx or not uvprojx.exists():
             Output.step_fail(f"未找到 Keil 工程文件: {proj_file}")
             return False
 
@@ -241,6 +243,7 @@ def cmd_build(
         warnings = 0
         errors = 0
         err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
+        linker_err_re = re.compile(r".+\.(?:axf|o|lib):\s*(error|warning):", re.IGNORECASE)
         pos = 0
         while proc.poll() is None:
             if log_file.exists():
@@ -252,7 +255,7 @@ def cmd_build(
                             if ls:
                                 if not Output.json_mode:
                                     print(f"  {ls}")
-                                m = err_re.search(ls)
+                                m = err_re.search(ls) or linker_err_re.search(ls)
                                 if m:
                                     if m.group(1).lower() == "error":
                                         errors += 1
@@ -273,7 +276,7 @@ def cmd_build(
                         if ls:
                             if not Output.json_mode:
                                 print(f"  {ls}")
-                            m = err_re.search(ls)
+                            m = err_re.search(ls) or linker_err_re.search(ls)
                             if m:
                                 if m.group(1).lower() == "error":
                                     errors += 1

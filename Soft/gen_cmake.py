@@ -162,7 +162,14 @@ def get_project_root() -> Path:
             return Path(configured)
 
     def _is_ra_project(p: Path) -> bool:
-        return (p / ".cproject").exists()
+        if (p / ".cproject").exists():
+            return True
+        # 搜索子目录 (如 E2Studio_Prj/)
+        for d in p.iterdir():
+            if d.is_dir() and not d.name.startswith("."):
+                if (d / ".cproject").exists():
+                    return True
+        return False
 
     current = Path.cwd()
     for parent in [current] + list(current.parents):
@@ -206,9 +213,9 @@ def resolve_eclipse_var(value: str, project_root: Path) -> str:
     # 步骤 1: 移除嵌套变量前缀 "${workspace_loc:/${ProjName}"
     #   注意: 内层 ${ProjName} 的闭合 } 紧跟在 ProjName 后面,
     #   /path 或 / 跟随其后, 最后外层的 } 闭合 workspace_loc
-    v = re.sub(r'\$\{workspace_loc:/\$\{ProjName\}', '', v)
-    v = v.lstrip('}')   # 移除内层 ProjName 的闭合 }
-    v = v.rstrip('}')   # 移除外层 workspace_loc 的闭合 }
+    v = re.sub(r'\$\{workspace_loc:/\$\{ProjName\}\}?/?', '', v)
+    # 去除单层 } 残留
+    v = re.sub(r'^[\}\\]*|[\}\\]*$', '', v)
 
     # 步骤 2: 处理单层变量 ${ProjName}/path
     v = re.sub(r'\$\{ProjName\}/?', '', v)

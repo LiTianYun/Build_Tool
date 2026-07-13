@@ -54,9 +54,10 @@ def post_build(
         True 成功, False 失败
     """
     # 确定 HEX 源目录
-    if build_source.lower() == "cmake":
+    src = (build_source or "").lower()
+    if src == "cmake":
         hex_src_dir = project_root / "Build_Tool" / "build"
-    elif build_source.lower() == "keil":
+    elif src == "keil":
         hex_src_dir = project_root / "Objects"
     else:
         hex_src_dir = project_root / "Debug"
