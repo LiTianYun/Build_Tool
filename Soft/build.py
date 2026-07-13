@@ -43,6 +43,8 @@ _script_dir = str(Path(__file__).resolve().parent)       # Soft/
 _tool_dir = str(Path(__file__).resolve().parent.parent)  # Build_Tool/
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
+_tool_root = Path(_script_dir).parent  # 工具根目录
+_TOOL = _tool_root.name
 
 from config_manager import get_config, ConfigManager
 from gen_timestamp import generate_timestamp
@@ -207,7 +209,7 @@ def cmd_build(
     if config.getboolean("message_h", "auto_timestamp", fallback=True):
         Output.step("生成构建时间戳 (Begin.bat)")
         try:
-            msg_dir = config.get("message_h", "message_h_dir", "Build_Tool")
+            msg_dir = config.get("message_h", "message_h_dir", _TOOL)
             ts = generate_timestamp(pr, msg_dir)
             Output._result["timestamp"] = ts
             Output.step_ok(f"ts={ts}")
@@ -237,7 +239,7 @@ def cmd_build(
             return False
 
         Output.step("Keil 编译中 (UV4.exe)")
-        log_file = pr / "Build_Tool" / "_keil_build.log"
+        log_file = pr / _TOOL / "_keil_build.log"
         cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
         proc = subprocess.Popen(cmd, cwd=str(pr))
 
@@ -353,7 +355,7 @@ def cmd_build(
             pass
 
     r = subprocess.run(
-        [cmake_exe, "-G", generator, "-S", str(pr / "Build_Tool"), "-B", str(build_path),
+        [cmake_exe, "-G", generator, "-S", str(pr / _TOOL), "-B", str(build_path),
          "-DCMAKE_COLOR_DIAGNOSTICS=ON"],
         cwd=str(pr),
         capture_output=True,

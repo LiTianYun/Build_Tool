@@ -38,6 +38,9 @@ import argparse
 from pathlib import Path
 from datetime import datetime
 
+# 动态检测工具目录名
+_TOOL = Path(__file__).resolve().parent.parent.name
+
 # 读取 config.ini (可选, 不存在则使用默认值) — 延迟加载, 避免 import 时写磁盘
 _config = None
 _HAS_CONFIG = False
@@ -834,7 +837,7 @@ def build_project(
     env: dict | None = None,
 ) -> bool:
     """运行 CMake 配置 + 编译"""
-    cmake_file = project_root / "Build_Tool" / "CMakeLists.txt"
+    cmake_file = project_root / _TOOL / "CMakeLists.txt"
     if not cmake_file.exists():
         print("错误: CMakeLists.txt 不存在, 请先运行 --generate")
         return False
@@ -849,7 +852,7 @@ def build_project(
     # ---- CMake 配置 ----
     cmd_configure = [
         cmake_exe, "-G", generator,
-        "-S", str(project_root / "Build_Tool"), "-B", str(build_path),
+        "-S", str(project_root / _TOOL), "-B", str(build_path),
         "-DCMAKE_COLOR_DIAGNOSTICS=ON",
     ]
     print("[CMake] 配置中...")
@@ -1054,7 +1057,7 @@ def main():
         print(cmake_content)
         return
 
-    cmake_path = project_root / "Build_Tool" / "CMakeLists.txt"
+    cmake_path = project_root / _TOOL / "CMakeLists.txt"
     cmake_path.parent.mkdir(parents=True, exist_ok=True)
     cmake_path.write_text(cmake_content, encoding="utf-8")
     print(f"\n[OK] 已生成: {cmake_path}")

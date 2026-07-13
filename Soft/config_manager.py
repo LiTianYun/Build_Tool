@@ -18,6 +18,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+# 动态检测工具目录名
+_TOOL_DIR = Path(__file__).resolve().parent.parent.name
+
 # ============================================================
 # 工具链候选路径
 # ============================================================
@@ -131,11 +134,11 @@ class ConfigManager:
             "merge_bootloader": "true",
         },
         "message_h": {
-            "message_h_dir": "Build_Tool",
+            "message_h_dir": _TOOL_DIR,
             "auto_timestamp": "true",
         },
         "bootloader": {
-            "bootloader_path": "Build_Tool/bootloader.hex",
+            "bootloader_path": f"{_TOOL_DIR}/bootloader.hex",
             "bootloader_original": "",
         },
         "toolchain": {
@@ -261,7 +264,7 @@ class ConfigManager:
         if not found_cproject:
             for d in pr.iterdir():
                 if d.is_dir() and not d.name.startswith(".") and d.name not in (
-                    "Debug", "Release", "Output", "build", "Build_Tool",
+                    "Debug", "Release", "Output", "build", _TOOL_DIR,
                 ):
                     candidate = d / ".cproject"
                     if candidate.exists():
@@ -289,7 +292,7 @@ class ConfigManager:
         generic_dirs: list[str] = []
         for d in sorted(pr.iterdir()):
             if d.is_dir() and not d.name.startswith(".") and d.name not in (
-                "Debug", "Release", "Output", "build", "Build_Tool",
+                "Debug", "Release", "Output", "build", _TOOL_DIR,
             ):
                 if list(d.rglob("*.c")):
                     generic_dirs.append(d.name)
@@ -320,7 +323,7 @@ class ConfigManager:
         common: list[str] = []
         for d in sorted(root.iterdir()):
             if d.is_dir() and not d.name.startswith(".") and d.name not in (
-                "Debug", "Release", "Output", "build", "Build_Tool",
+                "Debug", "Release", "Output", "build", _TOOL_DIR,
             ):
                 if list(d.rglob("*.c")) or list(d.rglob("*.h")):
                     common.append(d.name)
@@ -381,7 +384,7 @@ class ConfigManager:
 
     def _detect_message_h_dir(self) -> str:
         """Message.h 统一放在 Build_Tool/ 目录下，由 CMake include 路径包含"""
-        return "Build_Tool"
+        return _TOOL_DIR
 
     def _detect_bootloader(self) -> str:
         """查找 Build_Tool/ 下已存在的 bootloader hex"""
@@ -527,7 +530,7 @@ class ConfigManager:
 
     @property
     def message_h_dir(self) -> str:
-        return self.get("message_h", "message_h_dir", "Build_Tool")
+        return self.get("message_h", "message_h_dir", _TOOL_DIR)
 
     @property
     def config_path(self) -> Path:

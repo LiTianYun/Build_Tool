@@ -17,11 +17,12 @@ from datetime import datetime
 _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
+_TOOL = Path(_script_dir).parent.name  # 工具根目录名
 
 from config_manager import get_config
 
 
-def generate_timestamp(project_root: Path, message_h_dir: str = "Build_Tool") -> str:
+def generate_timestamp(project_root: Path, message_h_dir: str = _TOOL) -> str:
     """生成时间戳并写入 Message.h, 返回时间戳字符串"""
     msg_path = project_root / message_h_dir / "Message.h"
     now = datetime.now()
@@ -44,10 +45,10 @@ def main() -> None:
         sys.exit(1)
 
     # 从 config.ini 读取 message_h_dir
-    msg_dir = "Build_Tool"
+    msg_dir = _TOOL
     try:
         cfg = get_config(project_root)
-        msg_dir = cfg.get("message_h", "message_h_dir", "Build_Tool")
+        msg_dir = cfg.get("message_h", "message_h_dir", _TOOL)
     except Exception:
         pass
 

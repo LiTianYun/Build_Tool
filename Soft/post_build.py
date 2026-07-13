@@ -20,9 +20,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-# 确保 Soft/ 在 sys.path 中 (模块互导入)
-_script_dir = str(Path(__file__).resolve().parent)       # Soft/
-_tool_dir = str(Path(__file__).resolve().parent.parent)  # Build_Tool/
+# 动态检测工具自身目录 (支持用户重命名)
+_script_dir = Path(__file__).resolve().parent             # Soft/
+_tool_dir = _script_dir.parent                             # 工具根目录
+_TOOL = _tool_dir.name                                     # 根目录名
+sys.path.insert(0, str(_script_dir))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
@@ -56,7 +58,7 @@ def post_build(
     # 确定 HEX 源目录
     src = (build_source or "").lower()
     if src == "cmake":
-        hex_src_dir = project_root / "Build_Tool" / "build"
+        hex_src_dir = project_root / _TOOL / "build"
     elif src == "keil":
         hex_src_dir = project_root / "Objects"
     else:
@@ -78,7 +80,7 @@ def post_build(
     out_dir = project_root / output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    srec = project_root / "Build_Tool" / SREC_CAT
+    srec = project_root / _TOOL / SREC_CAT
     if not srec.exists():
         srec = Path(_tool_dir) / SREC_CAT
     if not srec.exists():
@@ -108,7 +110,7 @@ def post_build(
         except Exception:
             pass
         if not bl_path:
-            bt_dir = project_root / "Build_Tool"
+            bt_dir = project_root / _TOOL
             bl_candidates = sorted(bt_dir.glob("*bootloader*.hex"))
             if bl_candidates:
                 bl_path = bl_candidates[0]

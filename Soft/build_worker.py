@@ -37,6 +37,8 @@ if sys.platform == "win32" and not getattr(subprocess.Popen, "_noconsole", False
 _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
+_tool_root = Path(_script_dir).parent  # 工具根目录
+_TOOL = _tool_root.name
 
 from PySide6.QtCore import QThread, Signal
 
@@ -210,7 +212,7 @@ class BuildWorker(QThread):
     # ---- Step 1: Timestamp ----
     def _generate_timestamp(self) -> None:
         """生成时间戳到 Message.h (原 Begin.bat 功能)"""
-        msg_dir = self._config.get("message_h", "message_h_dir", "Build_Tool")
+        msg_dir = self._config.get("message_h", "message_h_dir", _TOOL)
         msg_path = self._config.project_root / msg_dir / "Message.h"
 
         now = datetime.now()
@@ -277,7 +279,7 @@ class BuildWorker(QThread):
         cmd = [
             cmake_exe,
             "-G", generator,
-            "-S", str(self._config.project_root / "Build_Tool"),
+            "-S", str(self._config.project_root / _TOOL),
             "-B", str(build_path),
             "-DCMAKE_COLOR_DIAGNOSTICS=ON",
         ]
@@ -409,7 +411,7 @@ class BuildWorker(QThread):
 
         # UV4 是 GUI 程序, stdout=PIPE 捕获不到, 用 -o 输出到文件再实时读取
         # 先删除旧日志, UV4 -o 是追加模式, 不清会导致日志累积
-        log_file = pr / "Build_Tool" / "_keil_build.log"
+        log_file = pr / _TOOL / "_keil_build.log"
         if log_file.exists():
             log_file.unlink()
         cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
