@@ -279,7 +279,7 @@ class BuildWorker(QThread):
         cmd = [
             cmake_exe,
             "-G", generator,
-            "-S", str(self._config.project_root / _TOOL / "build"),
+            "-S", str(self._config.project_root / _TOOL),
             "-B", str(build_path),
             "-DCMAKE_COLOR_DIAGNOSTICS=ON",
         ]

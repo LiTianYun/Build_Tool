@@ -674,7 +674,7 @@ def generate_cmake(
         # 相对路径需要 ../ 前缀 (CMakeLists.txt 在 Build_Tool/build/ 中)
         # 匹配任意盘符 (C:, D:, E: 等)
         if not re.match(r'^[A-Za-z]:', inc_cmake) and not inc_cmake.startswith(("/", "${")):
-            inc_cmake = "../../" + inc_cmake
+            inc_cmake = "../" + inc_cmake
         lines.append(f"include_directories({inc_cmake})")
 
     # 自动添加 source_dirs 中含 .h 的目录为 include 路径
@@ -708,9 +708,9 @@ def generate_cmake(
         var_name = sd.upper().replace("\\", "_").replace("/", "_").replace("-", "_")
         sd_cmake = path_to_cmake(sd)
         lines.append(f"file(GLOB_RECURSE {var_name}_SOURCES CONFIGURE_DEPENDS")
-        lines.append(f"    \"../../{sd_cmake}/*.c\"")
-        lines.append(f"    \"../../{sd_cmake}/*.s\"")
-        lines.append(f"    \"../../{sd_cmake}/*.S\"")
+        lines.append(f"    \"../{sd_cmake}/*.c\"")
+        lines.append(f"    \"../{sd_cmake}/*.s\"")
+        lines.append(f"    \"../{sd_cmake}/*.S\"")
         lines.append(")")
         lines.append(f"list(FILTER {var_name}_SOURCES EXCLUDE REGEX "
                      f"\"(Debug/|Output/|build/|startup_)\")")
@@ -837,7 +837,7 @@ def build_project(
     env: dict | None = None,
 ) -> bool:
     """运行 CMake 配置 + 编译"""
-    cmake_file = project_root / _TOOL / "build" / "CMakeLists.txt"
+    cmake_file = project_root / _TOOL / "CMakeLists.txt"
     if not cmake_file.exists():
         print("错误: CMakeLists.txt 不存在, 请先运行 --generate")
         return False
@@ -852,7 +852,7 @@ def build_project(
     # ---- CMake 配置 ----
     cmd_configure = [
         cmake_exe, "-G", generator,
-        "-S", str(project_root / _TOOL / "build"), "-B", str(build_path),
+        "-S", str(project_root / _TOOL), "-B", str(build_path),
         "-DCMAKE_COLOR_DIAGNOSTICS=ON",
     ]
     print("[CMake] 配置中...")
@@ -1057,7 +1057,7 @@ def main():
         print(cmake_content)
         return
 
-    cmake_path = project_root / _TOOL / "build" / "CMakeLists.txt"
+    cmake_path = project_root / _TOOL / "CMakeLists.txt"
     cmake_path.parent.mkdir(parents=True, exist_ok=True)
     cmake_path.write_text(cmake_content, encoding="utf-8")
     print(f"\n[OK] 已生成: {cmake_path}")

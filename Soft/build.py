@@ -355,7 +355,7 @@ def cmd_build(
             pass
 
     r = subprocess.run(
-        [cmake_exe, "-G", generator, "-S", str(pr / _TOOL / "build"), "-B", str(build_path),
+        [cmake_exe, "-G", generator, "-S", str(pr / _TOOL), "-B", str(build_path),
          "-DCMAKE_COLOR_DIAGNOSTICS=ON"],
         cwd=str(pr),
         capture_output=True,
