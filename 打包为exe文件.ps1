@@ -73,7 +73,9 @@ try {
         "--hidden-import", "gen_cmake",
         "--hidden-import", "gen_timestamp",
         "--hidden-import", "post_build",
-        "--hidden-import", "build_worker"
+        "--hidden-import", "build_worker",
+        "--hidden-import", "ra_build_tool",
+        "--collect-all", "PySide6"
     )
     & $PythonExe -m PyInstaller @pyiArgs
     if ($LASTEXITCODE -ne 0) { Write-Err "PyInstaller failed" }
