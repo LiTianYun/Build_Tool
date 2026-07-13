@@ -19,9 +19,20 @@ function Write-Info { param($msg) Write-Host "  $msg" -ForegroundColor Gray }
 $ErrorActionPreference = "Stop"
 $Host.UI.RawUI.WindowTitle = "Build_Tool Pack"
 
-# ---- Detect Python ----
+# ---- Detect Python (prioritize 3.13) ----
 Write-Step "[Check] Python"
-$PythonExe = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$PythonCandidates = @(
+    "$env:LOCALAPPDATA\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe",
+    "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe",
+    "C:\Program Files\Python313\python.exe"
+)
+$PythonExe = $null
+foreach ($c in $PythonCandidates) {
+    if (Test-Path $c) { $PythonExe = $c; break }
+}
+if (-not $PythonExe) {
+    $PythonExe = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+}
 if (-not $PythonExe) { Write-Err "Python not found" }
 Write-OK "Python: $PythonExe"
 
