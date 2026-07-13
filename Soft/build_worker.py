@@ -141,7 +141,9 @@ class BuildWorker(QThread):
                 if (self._config.getboolean("output", "generate_s19", fallback=True)
                         or self._config.getboolean("output", "merge_bootloader", fallback=True)):
                     self.step_changed.emit("[3/3] 生成烧录/升级文件 (Brun.bat)")
-                    ok = self._post_build(build_source="keil")
+                    # Keil 产物在 Objects/<TargetName>.hex
+                    keil_hex = self._config.project_root / "Objects" / f"{self._config.project_name}.hex"
+                    ok = self._post_build(keil_hex)
                     if not ok:
                         error_count += 1
                         return
@@ -183,7 +185,12 @@ class BuildWorker(QThread):
             if (self._config.getboolean("output", "generate_s19", fallback=True)
                     or self._config.getboolean("output", "merge_bootloader", fallback=True)):
                 self.step_changed.emit("[5/5] 生成烧录/升级文件 (Brun.bat)")
-                ok = self._post_build()
+                # CMake project() 将 () 替换为 _, 生成物用 safe_name
+                safe_name = re.sub(r"[()]", "_", self._config.project_name).strip("_")
+                cmake_hex = (self._config.project_root
+                             / self._config.get("build", "build_dir", "Build_Tool/build")
+                             / f"{safe_name}.hex")
+                ok = self._post_build(cmake_hex)
                 if not ok:
                     error_count += 1
                     return
@@ -476,15 +483,10 @@ class BuildWorker(QThread):
         return (warning_count, error_count)
 
     # ---- Step 3(Keil) / Step 5(CMake): Post-build ----
-    def _post_build(self, build_source: str = "") -> bool:
-        """生成 .s19 和合并 bootloader. build_source='keil' 时从 Keil Objects/ 取 hex"""
+    def _post_build(self, hex_src: Path) -> bool:
+        """生成 .s19 和合并 bootloader. hex_src 由调用方精确指定 (CMake 用 safe_name, Keil 用 Objects/)"""
         pr = self._config.project_root
         proj_name = self._config.project_name
-        if build_source == "keil":
-            # Keil 产物在 Objects/ 目录
-            hex_src = pr / "Objects" / f"{proj_name}.hex"
-        else:
-            hex_src = pr / self._config.get("build", "build_dir", "Build_Tool/build") / f"{proj_name}.hex"
         output_dir = self._config.get("output", "output_dir", "Output")
         if not hex_src.exists():
             self._emit(f"[WARN] 未找到编译产物 HEX 文件: {hex_src}")
