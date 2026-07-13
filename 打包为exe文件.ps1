@@ -89,8 +89,7 @@ try {
         "--hidden-import", "gen_timestamp",
         "--hidden-import", "post_build",
         "--hidden-import", "build_worker",
-        "--hidden-import", "ra_build_tool",
-        "--collect-all", "PySide6"
+        "--hidden-import", "ra_build_tool"
     )
     if ($LASTEXITCODE -ne 0) { Write-Err "PyInstaller GUI failed" }
 }
