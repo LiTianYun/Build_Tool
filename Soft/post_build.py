@@ -82,6 +82,8 @@ def post_build(
 
     srec = project_root / _TOOL / "Soft" / SREC_CAT
     if not srec.exists():
+        srec = project_root / _TOOL / SREC_CAT  # 工具根目录
+    if not srec.exists():
         srec = _script_dir / SREC_CAT
     if not srec.exists():
         print(f"[PostBuild] ERROR: srec_cat.exe not found", file=sys.stderr)

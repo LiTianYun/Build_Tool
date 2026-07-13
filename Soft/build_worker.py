@@ -490,6 +490,8 @@ class BuildWorker(QThread):
         out.mkdir(parents=True, exist_ok=True)
 
         srec = Path(_script_dir) / "srec_cat.exe"
+        if not srec.exists():
+            srec = Path(_script_dir).parent / "srec_cat.exe"  # 根目录回退
 
         # Step 5a: 生成 .s19
         if self._config.getboolean("output", "generate_s19", fallback=True):
