@@ -61,12 +61,12 @@ if ($doClean) {
 # ---- Ensure out/ exists (don't delete existing files) ----
 if (-not (Test-Path $OutDir)) { New-Item -Path $OutDir -ItemType Directory -Force | Out-Null }
 
-# ---- PyInstaller: 单文件 EXE (CLI 入口, 不带 --clean 加快增量编译) ----
-Write-Step "[Build] PyInstaller --onefile"
+# ---- PyInstaller: --onedir (秒启动, 无需解压) ----
+Write-Step "[Build] PyInstaller --onedir"
 Push-Location $SoftDir
 try {
     $pyiArgs = @(
-        "build.py", "--onefile",
+        "build.py", "--onedir",
         "--name", $AppName,
         "--noconfirm",
         "--hidden-import", "config_manager",
@@ -81,14 +81,18 @@ try {
 finally { Pop-Location }
 Write-OK "Build complete"
 
-# ---- Copy EXE to out/ (仅替换 exe) ----
-Write-Step "[Copy] EXE → out/Build_Tool/"
-$distPath = Join-Path $SoftDir "dist"
-$newExe = Join-Path $distPath "$AppName.exe"
-if (Test-Path $newExe) {
-    Copy-Item -Path $newExe -Destination $OutDir -Force
-    Write-OK "build_tool.exe updated"
-} else { Write-Err "EXE not found at $newExe" }
+# ---- Copy EXE + deps to out/ (仅替换, --onedir 输出是文件夹) ----
+Write-Step "[Copy] EXE + deps → out/Build_Tool/"
+$distPath = Join-Path (Join-Path $SoftDir "dist") $AppName
+if (Test-Path $distPath) {
+    # 仅替换 exe 和 _internal/ 依赖目录
+    $outExe = Join-Path $OutDir "$AppName.exe"
+    Copy-Item -Path (Join-Path $distPath "$AppName.exe") -Destination $outExe -Force
+    $outInternal = Join-Path $OutDir "_internal"
+    if (Test-Path $outInternal) { Remove-Item $outInternal -Recurse -Force }
+    Copy-Item -Path (Join-Path $distPath "_internal") -Destination $outInternal -Recurse -Force
+    Write-OK "build_tool.exe + _internal/ updated"
+} else { Write-Err "EXE not found at $distPath" }
 
 # ---- Write AI_README.md ----
 Write-Step "[Generate] AI_README.md"
