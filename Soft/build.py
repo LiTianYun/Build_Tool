@@ -469,6 +469,7 @@ Examples:
     parser.add_argument("--clean", action="store_true", help="Clean rebuild")
     parser.add_argument("--generate-only", action="store_true", help="Only generate CMakeLists.txt")
     parser.add_argument("--timestamp", action="store_true", help="Only update Message.h timestamp")
+    parser.add_argument("--post-build", action="store_true", help="Only run post-build (srec_cat .hex→.s19)")
     parser.add_argument("--json", action="store_true", help="Output results as JSON")
     parser.add_argument("--status", action="store_true", help="Show project/toolchain status")
 
@@ -496,6 +497,17 @@ Examples:
         else:
             print(f"[FATAL] Configuration error: {e}")
         sys.exit(2)
+
+    # --post-build 模式 (e2 studio 兼容: Brun.bat)
+    if args.post_build:
+        from post_build import post_build as do_post_build
+        pr = config.project_root
+        pn = config.project_name
+        od = config.get("output", "output_dir", "Output")
+        gs = config.getboolean("output", "generate_s19", True)
+        mb = config.getboolean("output", "merge_bootloader", True)
+        ok = do_post_build(pr, pn, "", od, gs, mb)
+        sys.exit(0 if ok else 1)
 
     # --status 模式
     if args.status:
