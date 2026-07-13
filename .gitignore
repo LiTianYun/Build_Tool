@@ -1,5 +1,7 @@
 # 构建产物
 build/
+dist/
+*.spec
 
 # 自动生成文件
 config.ini
@@ -14,6 +16,11 @@ __pycache__/
 *.jflash
 *.hex
 *.scf
+
+# PyInstaller 产物
+Soft/dist/
+Soft/build/
+out/
 
 # 构建临时日志
 *_keil_build.log

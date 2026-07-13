@@ -450,15 +450,6 @@ def cmd_build(
 def main() -> None:
     import argparse
 
-    # 无参数运行时启动 GUI (双击 exe 的场景)
-    if len(sys.argv) <= 1 and getattr(sys, "frozen", False):
-        try:
-            from ra_build_tool import main as gui_main
-            gui_main()
-            return
-        except ImportError:
-            pass  # 无 PySide6, 回退到 CLI 帮助
-
     parser = argparse.ArgumentParser(
         description="RA BMU Build CLI — AI Agent Ready",
         formatter_class=argparse.RawDescriptionHelpFormatter,

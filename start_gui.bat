@@ -1,7 +1,3 @@
-@if (0)==(0) echo off
-cscript //nologo //e:vbscript "%~f0"
-goto :EOF
-
-Set ws = CreateObject("WScript.Shell")
-ws.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-ws.Run "pythonw """ & ws.CurrentDirectory & "\Soft\ra_build_tool.pyw""", 0, False
+@echo off
+cd /d "%~dp0"
+start "" "%~dp0out\Build_Tool\build_tool-gui.exe"

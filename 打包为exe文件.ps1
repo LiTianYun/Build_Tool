@@ -61,14 +61,29 @@ if ($doClean) {
 # ---- Ensure out/ exists (don't delete existing files) ----
 if (-not (Test-Path $OutDir)) { New-Item -Path $OutDir -ItemType Directory -Force | Out-Null }
 
-# ---- PyInstaller: --onedir (秒启动, 无需解压) ----
-Write-Step "[Build] PyInstaller --onedir"
+# ---- PyInstaller: CLI exe (console, for AI agent) ----
+Write-Step "[Build] CLI exe (console)"
 Push-Location $SoftDir
 try {
-    $pyiArgs = @(
-        "build.py", "--onedir",
-        "--name", $AppName,
-        "--noconfirm",
+    & $PythonExe -m PyInstaller @(
+        "build.py", "--onedir", "--name", $AppName, "--noconfirm",
+        "--hidden-import", "config_manager",
+        "--hidden-import", "gen_cmake",
+        "--hidden-import", "gen_timestamp",
+        "--hidden-import", "post_build",
+        "--hidden-import", "build_worker"
+    )
+    if ($LASTEXITCODE -ne 0) { Write-Err "PyInstaller CLI failed" }
+}
+finally { Pop-Location }
+Write-OK "CLI exe done"
+
+# ---- PyInstaller: GUI exe (windowed, no console) ----
+Write-Step "[Build] GUI exe (windowed)"
+Push-Location $SoftDir
+try {
+    & $PythonExe -m PyInstaller @(
+        "gui_entry.py", "--onedir", "--windowed", "--name", "$AppName-gui", "--noconfirm",
         "--hidden-import", "config_manager",
         "--hidden-import", "gen_cmake",
         "--hidden-import", "gen_timestamp",
@@ -77,24 +92,37 @@ try {
         "--hidden-import", "ra_build_tool",
         "--collect-all", "PySide6"
     )
-    & $PythonExe -m PyInstaller @pyiArgs
-    if ($LASTEXITCODE -ne 0) { Write-Err "PyInstaller failed" }
+    if ($LASTEXITCODE -ne 0) { Write-Err "PyInstaller GUI failed" }
 }
 finally { Pop-Location }
-Write-OK "Build complete"
+Write-OK "GUI exe done"
 
-# ---- Copy EXE + deps to out/ (仅替换, --onedir 输出是文件夹) ----
-Write-Step "[Copy] EXE + deps → out/Build_Tool/"
-$distPath = Join-Path (Join-Path $SoftDir "dist") $AppName
-if (Test-Path $distPath) {
-    # 仅替换 exe 和 _internal/ 依赖目录
-    $outExe = Join-Path $OutDir "$AppName.exe"
-    Copy-Item -Path (Join-Path $distPath "$AppName.exe") -Destination $outExe -Force
-    $outInternal = Join-Path $OutDir "_internal"
-    if (Test-Path $outInternal) { Remove-Item $outInternal -Recurse -Force }
-    Copy-Item -Path (Join-Path $distPath "_internal") -Destination $outInternal -Recurse -Force
-    Write-OK "build_tool.exe + _internal/ updated"
-} else { Write-Err "EXE not found at $distPath" }
+# ---- Copy exes to out/ ----
+Write-Step "[Copy] EXEs → out/Build_Tool/"
+$distBase = Join-Path $SoftDir "dist"
+
+# CLI exe (console, no PySide6)
+$cliDist = Join-Path $distBase $AppName
+if (Test-Path $cliDist) {
+    Copy-Item -Path (Join-Path $cliDist "$AppName.exe") -Destination (Join-Path $OutDir "$AppName.exe") -Force
+    Write-OK "build_tool.exe (CLI) copied"
+} else { Write-Err "CLI exe not found" }
+
+# GUI exe (windowed, no console — double-click to open)
+$guiName = "$AppName-gui"
+$guiDist = Join-Path $distBase $guiName
+if (Test-Path $guiDist) {
+    Copy-Item -Path (Join-Path $guiDist "$guiName.exe") -Destination (Join-Path $OutDir "$guiName.exe") -Force
+    Write-OK "build_tool-gui.exe (GUI) copied"
+}
+
+# Shared _internal/ from GUI exe (includes PySide6)
+$outInternal = Join-Path $OutDir "_internal"
+if (Test-Path $outInternal) { Remove-Item $outInternal -Recurse -Force }
+if (Test-Path (Join-Path $guiDist "_internal")) {
+    Copy-Item -Path (Join-Path $guiDist "_internal") -Destination $outInternal -Recurse -Force
+    Write-OK "_internal/ copied (from GUI, includes PySide6)"
+}
 
 # ---- Write AI_README.md ----
 Write-Step "[Generate] AI_README.md"
@@ -129,9 +157,10 @@ $README_PATH = Join-Path $OutDir "AI_README.md"
   config.ini is auto-generated on first run.
   For Keil projects, UV4.exe is invoked instead of CMake+GCC.
 
-## Notes
-  Double-click = GUI mode (PySide6 config + build page)
-  CLI args     = AI agent mode (this document)
+## Files
+  build_tool.exe       = CLI (console, for AI agents/scripts)
+  build_tool-gui.exe   = GUI (double-click, no console window)
+  _internal/           = shared Python runtime + deps
   First run auto-generates config.ini in exe directory.
 "@ | Set-Content -Path $README_PATH -Encoding UTF8
 Write-OK "AI_README.md generated"
