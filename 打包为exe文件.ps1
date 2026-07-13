@@ -128,6 +128,11 @@ $README_PATH = Join-Path $OutDir "AI_README.md"
   Tool auto-detects e2studio (.cproject) or Keil (.uvprojx) project type.
   config.ini is auto-generated on first run.
   For Keil projects, UV4.exe is invoked instead of CMake+GCC.
+
+## Notes
+  Double-click = GUI mode (PySide6 config + build page)
+  CLI args     = AI agent mode (this document)
+  First run auto-generates config.ini in exe directory.
 "@ | Set-Content -Path $README_PATH -Encoding UTF8
 Write-OK "AI_README.md generated"
 
