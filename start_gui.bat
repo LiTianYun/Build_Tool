@@ -1,4 +1,7 @@
-@echo off
-REM Launch RA BMU Build Tool GUI (double-click to open)
-REM pythonw = no console window; start "" = detached, batch exits immediately
-start "" pythonw "%~dp0Soft\ra_build_tool.pyw" 2>nul || start "" python "%~dp0Soft\ra_build_tool.pyw"
+@if (0)==(0) echo off
+cscript //nologo //e:vbscript "%~f0"
+goto :EOF
+
+Set ws = CreateObject("WScript.Shell")
+ws.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
+ws.Run "pythonw """ & ws.CurrentDirectory & "\Soft\ra_build_tool.pyw""", 0, False
