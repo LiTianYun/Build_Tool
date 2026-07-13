@@ -319,19 +319,18 @@ def cmd_build(
     # ---- e2studio / generic: CMake + GCC ----
     # ---- Step 2: Generate CMakeLists.txt ----
     Output.step("生成 CMake 构建文件 (gen_cmake.py)")
-    gen_script = Path(_script_dir) / "gen_cmake.py"
-    r = subprocess.run(
-        [sys.executable, str(gen_script), "-p", str(pr)],
-        cwd=str(pr),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if r.returncode != 0:
-        Output.step_fail(r.stderr[-300:])
+    try:
+        from gen_cmake import parse_cproject, scan_sources, generate_cmake, get_project_name
+        config_data = parse_cproject(pr)
+        c_files, asm_files = scan_sources(pr)
+        cmake_content = generate_cmake(pr, get_project_name(pr), config_data, c_files, asm_files)
+        cmake_out = pr / _TOOL / "CMakeLists.txt"
+        cmake_out.parent.mkdir(parents=True, exist_ok=True)
+        cmake_out.write_text(cmake_content, encoding="utf-8")
+        Output.step_ok()
+    except Exception as e:
+        Output.step_fail(str(e)[-300:])
         return False
-    Output.step_ok()
 
     if generate_only:
         return True
