@@ -678,8 +678,9 @@ class ConfigTab(QWidget):
         f.addRow("工程文件路径", r2)
         layout.addWidget(g)
 
-        # === 源文件目录 (Source Dirs) ===
+        # === 源文件目录 (Source Dirs) (仅 e2studio/GCC) ===
         g = QGroupBox("源码目录 (Source Dirs)")
+        self._group_src = g
         f = QFormLayout(g); f.setSpacing(6)
         self._src_list = QListWidget()
         self._src_list.setMaximumHeight(120)
@@ -691,8 +692,9 @@ class ConfigTab(QWidget):
         f.addRow("", row_src)
         layout.addWidget(g)
 
-        # === 链接脚本 (Linker Script) ===
+        # === 链接脚本 (Linker Script) (仅 e2studio/GCC) ===
         g = QGroupBox("链接脚本 (Linker Script)")
+        self._group_linker = g
         f = QFormLayout(g); f.setSpacing(6)
         f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self._linker_script = QLineEdit()
@@ -706,30 +708,39 @@ class ConfigTab(QWidget):
         f.setSpacing(6); f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         def _tc_row(placeholder: str):
+            """创建工具链行: 返回 (QLineEdit, QPushButton, QWidget容器标签, QWidget容器)"""
             le = QLineEdit(); le.setPlaceholderText(placeholder)
             btn = QPushButton("浏览..."); btn.setFixedWidth(64)
-            row = QHBoxLayout(); row.addWidget(le); row.addWidget(btn)
-            return le, btn, row
+            container = QWidget()
+            row = QHBoxLayout(container)
+            row.setContentsMargins(0, 0, 0, 0); row.addWidget(le); row.addWidget(btn)
+            lbl = QLabel()
+            return le, btn, lbl, container
 
-        self._tc_arm, btn, r = _tc_row("C:/.../arm-none-eabi-gcc.exe")
+        self._tc_arm, btn, self._lbl_tc_arm, self._row_tc_arm = _tc_row("C:/.../arm-none-eabi-gcc.exe")
+        self._lbl_tc_arm.setText("ARM GCC")
         btn.clicked.connect(lambda: self._browse_exe(self._tc_arm, "arm-none-eabi-gcc"))
-        f.addRow("ARM GCC", r)
+        f.addRow(self._lbl_tc_arm, self._row_tc_arm)
 
-        self._tc_cmake, btn, r = _tc_row("C:/.../cmake.exe")
+        self._tc_cmake, btn, self._lbl_tc_cmake, self._row_tc_cmake = _tc_row("C:/.../cmake.exe")
+        self._lbl_tc_cmake.setText("CMake")
         btn.clicked.connect(lambda: self._browse_exe(self._tc_cmake, "cmake"))
-        f.addRow("CMake", r)
+        f.addRow(self._lbl_tc_cmake, self._row_tc_cmake)
 
-        self._tc_make, btn, r = _tc_row("C:/.../mingw32-make.exe")
+        self._tc_make, btn, self._lbl_tc_make, self._row_tc_make = _tc_row("C:/.../mingw32-make.exe")
+        self._lbl_tc_make.setText("Make")
         btn.clicked.connect(lambda: self._browse_exe(self._tc_make, "mingw32-make"))
-        f.addRow("Make", r)
+        f.addRow(self._lbl_tc_make, self._row_tc_make)
 
-        self._tc_keil, btn, r = _tc_row("C:/Keil_v5/UV4/UV4.exe")
+        self._tc_keil, btn, self._lbl_tc_keil, self._row_tc_keil = _tc_row("C:/Keil_v5/UV4/UV4.exe")
+        self._lbl_tc_keil.setText("Keil UV4")
         btn.clicked.connect(lambda: self._browse_exe(self._tc_keil, "UV4"))
-        f.addRow("Keil UV4", r)
+        f.addRow(self._lbl_tc_keil, self._row_tc_keil)
         layout.addWidget(g)
 
-        # === 构建设置 ===
+        # === 构建设置 (仅 e2studio/GCC) ===
         g = QGroupBox("构建设置 (Build Settings)")
+        self._group_build = g
         f = QFormLayout(g); f.setSpacing(6)
         f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self._build_type = QComboBox()
@@ -841,8 +852,34 @@ class ConfigTab(QWidget):
         self._tc_make.setText(c.get("toolchain", "make_exe", ""))
         self._tc_keil.setText(c.get("toolchain", "keil_uv4_exe", ""))
         self._bl_path.setText(c.get("bootloader", "bootloader_path", ""))
+        # 自动检测 bootloader: 若未配置或文件不存在, 在工具目录中查找
+        bl_text = self._bl_path.text()
+        if not bl_text or not (c.project_root / bl_text).exists():
+            bl_found = c._detect_bootloader()
+            if bl_found:
+                c.set("bootloader", "bootloader_path", bl_found)
+                c.save()
+                self._bl_path.setText(bl_found)
         self._update_tc_status()
+        self._update_visibility()
         self._loading = False  # 加载完成, 后续变更触发自动保存
+
+    def _update_visibility(self) -> None:
+        """根据工程类型显示/隐藏相关配置项"""
+        pt = self._config.get("project", "project_type", "")
+        is_gcc = pt in ("e2studio", "generic", "")  # GCC 工程 (含未识别)
+        is_keil = (pt == "keil")
+
+        # 仅 GCC 工程需要的配置组
+        self._group_src.setVisible(is_gcc)
+        self._group_linker.setVisible(is_gcc)
+        self._group_build.setVisible(is_gcc)
+
+        # 工具链行: GCC 系 vs Keil
+        self._lbl_tc_arm.setVisible(is_gcc); self._row_tc_arm.setVisible(is_gcc)
+        self._lbl_tc_cmake.setVisible(is_gcc); self._row_tc_cmake.setVisible(is_gcc)
+        self._lbl_tc_make.setVisible(is_gcc); self._row_tc_make.setVisible(is_gcc)
+        self._lbl_tc_keil.setVisible(is_keil); self._row_tc_keil.setVisible(is_keil)
 
     def _auto_save(self) -> None:
         """任何配置项变更时自动静默保存"""
@@ -877,19 +914,28 @@ class ConfigTab(QWidget):
         QMessageBox.information(self, "配置", "已恢复为自动检测值。")
 
     def _update_tc_status(self) -> None:
-        """更新工具链状态指示 — 边框绿色=有效, 红色=无效"""
+        """更新工具链状态指示 (根据工程类型仅检查相关工具链)"""
         ok_color = "#56d364"; bad_color = "#f85149"
-        for le, check_name in [
-            (self._tc_arm, "arm-none-eabi-gcc.exe"),
-            (self._tc_cmake, ""),
-            (self._tc_make, ""),
-            (self._tc_keil, ""),
-        ]:
-            p = le.text()
-            ok = p and os.path.isfile(p)
-            if not ok and check_name and p:
-                ok = (Path(p) / check_name).is_file() if p and "/" in p or "\\" in p else False
-            le.setStyleSheet(f"border-color: {ok_color if ok else bad_color};")
+        pt = self._config.get("project", "project_type", "")
+
+        if pt == "keil":
+            # Keil 工程仅需 UV4.exe
+            for le in [self._tc_keil]:
+                p = le.text()
+                ok = p and os.path.isfile(p)
+                le.setStyleSheet(f"border-color: {ok_color if ok else bad_color};")
+        else:
+            # GCC 工程 (e2studio / generic / 未识别): 检查 ARM GCC + CMake + Make
+            for le, check_name in [
+                (self._tc_arm, "arm-none-eabi-gcc.exe"),
+                (self._tc_cmake, ""),
+                (self._tc_make, ""),
+            ]:
+                p = le.text()
+                ok = p and os.path.isfile(p)
+                if not ok and check_name and p:
+                    ok = (Path(p) / check_name).is_file() if p and ("/" in p or "\\" in p) else False
+                le.setStyleSheet(f"border-color: {ok_color if ok else bad_color};")
 
     def _refresh_after_rescan(self):
         """重新解析工程并刷新 UI"""
@@ -1091,11 +1137,18 @@ class BuildToolMainWindow(QMainWindow):
 
     def _update_statusbar(self) -> None:
         c = self._config
-        gcc_ok = (Path(c.get("toolchain", "arm_gcc_dir", "")) / "arm-none-eabi-gcc.exe").exists()
-        cmake_ok = os.path.isfile(c.get("toolchain", "cmake_exe", "cmake"))
-        ts = "就绪" if (gcc_ok and cmake_ok) else "工具链不完整"
+        pt = c.get("project", "project_type", "")
+
+        if pt == "keil":
+            keil_ok = os.path.isfile(c.get("toolchain", "keil_uv4_exe", ""))
+            ts = "就绪" if keil_ok else "Keil UV4 未配置"
+        else:
+            gcc_ok = (Path(c.get("toolchain", "arm_gcc_dir", "")) / "arm-none-eabi-gcc.exe").exists()
+            cmake_ok = os.path.isfile(c.get("toolchain", "cmake_exe", "cmake"))
+            ts = "就绪" if (gcc_ok and cmake_ok) else "工具链不完整"
+
         self._status.setText(
-            f"工具链: {ts}  |  工程: {c.project_name}  |  MCU: Cortex-M23"
+            f"工具链: {ts}  |  工程: {c.project_name}  |  类型: {pt or '未识别'}"
         )
 
 

@@ -211,8 +211,10 @@ class ConfigManager:
         if linker_script:
             self.set("project", "linker_script", linker_script)
         self.set("message_h", "message_h_dir", msg_dir)
-        if bl_path and not self.get("bootloader", "bootloader_path"):
-            self.set("bootloader", "bootloader_path", bl_path)
+        if bl_path:
+            current = self.get("bootloader", "bootloader_path")
+            if not current or not (self._project_root / current).exists():
+                self.set("bootloader", "bootloader_path", bl_path)
 
     def _auto_detect_and_save(self) -> None:
         """首次运行: 自动检测所有路径并保存 config.ini
@@ -386,11 +388,13 @@ class ConfigManager:
         return _TOOL_DIR
 
     def _detect_bootloader(self) -> str:
-        """查找 Build_Tool/ 下已存在的 bootloader hex"""
+        """查找工具目录下已存在的 bootloader hex (大小写不敏感)"""
         if not self._script_dir.exists():
             return ""
-        for f in sorted(self._script_dir.glob("*bootloader*.hex")):
-            return f"Build_Tool/{f.name}"
+        # 列出所有 .hex 文件, 按名称大小写不敏感匹配 "bootloader"
+        for f in sorted(self._script_dir.glob("*.hex")):
+            if "bootloader" in f.stem.lower():
+                return f"{_TOOL_DIR}/{f.name}"
         return ""
 
     def _set_defaults(self) -> None:
