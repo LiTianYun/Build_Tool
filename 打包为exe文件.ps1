@@ -125,13 +125,6 @@ $README_PATH = Join-Path $OutDir "AI_README.md"
 "@ | Set-Content -Path $README_PATH -Encoding UTF8
 Write-OK "AI_README.md generated"
 
-# ---- Cleanup PyInstaller temp files ----
-Write-Step "[Cleanup] Temp files"
-if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
-if (Test-Path $distDir)  { Remove-Item $distDir  -Recurse -Force }
-if (Test-Path $specFile) { Remove-Item $specFile -Force }
-Write-OK "Temp files cleaned"
-
 # ---- Summary ----
 $exePath = Join-Path $OutDir "$AppName.exe"
 $size = "N/A"
