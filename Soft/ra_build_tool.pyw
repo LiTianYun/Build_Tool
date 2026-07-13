@@ -11,10 +11,11 @@ import os, re, shutil, sys, subprocess
 from pathlib import Path
 from datetime import datetime
 
-# Windows: 禁止所有子进程弹出控制台窗口 (全局 monkeypatch)
-if sys.platform == "win32":
+# Windows: 禁止所有子进程弹出控制台窗口 (防重复应用)
+if sys.platform == "win32" and not getattr(subprocess.Popen, "_noconsole", False):
     _orig_popen = subprocess.Popen
     class _NoWinPopen(_orig_popen):
+        _noconsole = True
         def __init__(self, *args, **kwargs):
             if "creationflags" not in kwargs:
                 kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
