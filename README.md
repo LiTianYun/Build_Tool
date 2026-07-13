@@ -80,38 +80,38 @@ python Build_Tool/Soft/build.py [OPTIONS]
 ## File Map
 
 ```
-Build_Tool/
-├── start_gui.bat          # Double-click to launch GUI
-├── config.ini             # Persistent project config (auto-generated)
-├── README.md              # This file
+<工具根>/
+├── CMakeLists.txt          # CMake 构建配置 (由 gen_cmake.py 自动生成)
+├── Message.h               # 构建时间戳 (由 gen_timestamp.py 自动生成)
+├── README.md
+├── start_gui.bat           # Double-click to launch GUI
+├── Begin.bat               # e2 studio pre-build stub → Soft/gen_timestamp.py
+├── Brun.bat                # e2 studio post-build stub → Soft/post_build.py
 │
-├── Soft/                  # Python source code
-│   ├── build.py           # CLI entry (AI agent interface)
-│   ├── ra_build_tool.py   # GUI entry (PySide6)
-│   ├── gen_cmake.py       # .cproject parser → CMakeLists.txt generator
-│   ├── gen_timestamp.py   # Message.h timestamp writer
-│   ├── post_build.py      # srec_cat: .hex→.s19, merge bootloader
-│   ├── build_worker.py    # QThread async build (used by GUI)
-│   └── config_manager.py  # config.ini read/write (shared by all)
+├── Soft/                   # Python 源码 + 配置 + 工具
+│   ├── build.py            # CLI entry (AI agent interface)
+│   ├── ra_build_tool.pyw   # GUI entry (PySide6)
+│   ├── gen_cmake.py        # .cproject 解析 → CMakeLists.txt 生成
+│   ├── gen_timestamp.py    # Message.h 时间戳写入
+│   ├── post_build.py       # srec_cat: .hex→.s19, merge bootloader
+│   ├── build_worker.py     # QThread 异步构建 (GUI 使用)
+│   ├── config_manager.py   # config.ini 读写 + 工程自动检测
+│   ├── config.ini          # 工程配置 (自动生成, 可手动编辑)
+│   └── srec_cat.exe        # SRecord hex 转换工具
 │
-├── Message.h              # 构建时间戳 (由 gen_timestamp.py 自动生成)
-
-├── srec_cat.exe           # SRecord hex converter
-├── bootloader.hex         # Bootloader (imported by user)
-├── *.jflash               # J-Flash project
-├── Begin.bat              # e2 studio pre-build stub → Soft/gen_timestamp.py
-├── Brun.bat               # e2 studio post-build stub → Soft/post_build.py
+├── bootloader.hex          # Bootloader (由用户导入)
+├── *.jflash                # J-Flash 工程文件
 │
-└── build/                 # CMake output (.elf, .hex)
+└── build/                  # CMake 构建产物 (.elf, .hex) + Keil 构建日志
 ```
 
 ## e2 Studio Compatibility
 
-e2 studio `.cproject` pre/post-build steps remain unchanged:
+e2 studio `.cproject` pre/post-build steps:
 
 ```
-prebuildStep="call ..\Build_Tool\Begin.bat ..\ ${ProjName}"
-postbuildStep="call ..\Build_Tool\Brun.bat ..\ ${ProjName}"
+prebuildStep="call ..\<工具根>\Begin.bat ..\ ${ProjName}"
+postbuildStep="call ..\<工具根>\Brun.bat ..\ ${ProjName}"
 ```
 
 These `.bat` stubs delegate to `Soft/gen_timestamp.py` and `Soft/post_build.py`.
@@ -142,12 +142,13 @@ message_h_dir = Build_Tool
 auto_timestamp = true
 
 [bootloader]
-bootloader_path = Build_Tool/Brun/bootloader.hex
+bootloader_path = Build_Tool/bootloader.hex
 
 [toolchain]
 arm_gcc_dir = <auto-detected>
 cmake_exe = <auto-detected>
 make_exe = <auto-detected>
+keil_uv4_exe = <auto-detected>
 ```
 
 ## Message.h — 构建时间戳
@@ -166,26 +167,40 @@ make_exe = <auto-detected>
 
 ## Build Pipeline
 
+### e2studio (RA) 工程 — CMake + ARM GCC
+
 ```
-config.ini ──┬──► build.py / ra_build_tool.py
-             │         │
-             │         ├─[1] Soft/gen_timestamp.py  → Build_Tool/Message.h
-             │         ├─[2] Soft/gen_cmake.py      → CMakeLists.txt
-             │         ├─[3] cmake configure        → Build_Tool/build/
-             │         ├─[4] cmake --build          → *.elf, *.hex
-             │         └─[5] Soft/post_build.py     → Output/*.s19, Output/*.hex
-             │
-             └── (read by Soft/gen_cmake.py for paths/settings)
+[1] Soft/gen_timestamp.py  → Message.h
+[2] Soft/gen_cmake.py       → CMakeLists.txt
+[3] cmake configure         → Build_Tool/build/
+[4] cmake --build           → *.elf, *.hex
+[5] Soft/post_build.py      → Output/*.s19, Output/*.hex
 ```
+
+### Keil 工程 — UV4.exe 无头编译
+
+```
+[1] Soft/gen_timestamp.py  → Message.h
+[2] UV4.exe -b project.uvprojx -j0  → Objects/*.hex
+[3] Soft/post_build.py      → Output/*.s19, Output/*.hex
+```
+
+工具根据 `config.ini` 中 `project_type` 自动选择编译路径，无需手动切换。
 
 ---
 
 ## 变更日志
 
+### 2026-07-13
+
+- **feat**: 目录重构 — config.ini→Soft/, srec_cat.exe→Soft/, Keil log→build/
+- **feat**: 所有路径引用改为动态检测目录名，支持工具文件夹随意重命名
+- **feat**: 新增 `extra_includes` → 移除，改为 source_dirs 自动发现 .h 目录
+
 ### 2026-07-10
 
-- **feat**: 新增 Keil UV4.exe 无头编译路径，自动检测工具链 (`keil`)
-- **feat**: source_dirs 自动发现 .h 目录为 include 路径 (`build`)
-- **fix**: 移除所有硬编码工程路径，支持 Keil/generic 工程 (`build`)
-- **fix**: 工具链路径手动配置，CREATE_NO_WINDOW 消除控制台 (`build`)
-- **fix**: UV4 日志实时 tail 显示，修复 QThread 闪退 (`build`)
+- **feat**: 新增 Keil UV4.exe 无头编译路径，零侵入不动源码 (`keil`)
+- **feat**: 双编译器路径自动切换，e2studio 走 CMake+GCC，Keil 走 UV4
+- **feat**: 工具链路径全部支持手动配置 + 浏览按钮 (`build`)
+- **fix**: CREATE_NO_WINDOW 全局消除控制台弹出，UV4 日志实时 tail 显示
+- **fix**: 修复 QThread 闪退、ConfigManager 单例线程安全、CMake 管道死锁等 15 项缺陷
