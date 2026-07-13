@@ -400,9 +400,13 @@ class BuildWorker(QThread):
             return (0, 1)
 
         # UV4 是 GUI 程序, stdout=PIPE 捕获不到, 用 -o 输出到文件再实时读取
+        # 先删除旧日志, UV4 -o 是追加模式, 不清会导致日志累积
         log_file = pr / "Build_Tool" / "_keil_build.log"
+        if log_file.exists():
+            log_file.unlink()
         cmd = [uv4, "-b", str(uvprojx), "-j0", "-o", str(log_file)]
         self._emit_cmd(cmd)
+        self._emit("正在启动 Keil 编译器... (UV4.exe 初始化需要 2~4 秒)")
 
         proc = subprocess.Popen(cmd, cwd=str(pr))
         self._proc = proc
@@ -410,7 +414,9 @@ class BuildWorker(QThread):
         # 等待日志文件出现后开始读取
         warning_count = 0
         error_count = 0
+        # 编译器格式: file(line): error/warning:   链接器格式: file: Warning: LxxxxW:
         err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
+        linker_err_re = re.compile(r".+\.(?:axf|o|lib):\s*(error|warning):", re.IGNORECASE)
         pos = 0
 
         while proc.poll() is None:
@@ -427,7 +433,7 @@ class BuildWorker(QThread):
                             line_s = line.rstrip()
                             if line_s:
                                 self.log_line.emit(line_s)
-                                m = err_re.search(line_s)
+                                m = err_re.search(line_s) or linker_err_re.search(line_s)
                                 if m:
                                     if m.group(1).lower() == "error":
                                         error_count += 1
@@ -436,7 +442,7 @@ class BuildWorker(QThread):
                         pos = f.tell()
                 except Exception:
                     pass
-            time.sleep(0.3)
+            time.sleep(0.1)  # 100ms 轮询, 减少日志延迟感知
 
         # 读取剩余日志
         if log_file.exists():
@@ -447,7 +453,7 @@ class BuildWorker(QThread):
                         line_s = line.rstrip()
                         if line_s:
                             self.log_line.emit(line_s)
-                            m = err_re.search(line_s)
+                            m = err_re.search(line_s) or linker_err_re.search(line_s)
                             if m:
                                 if m.group(1).lower() == "error":
                                     error_count += 1
@@ -459,10 +465,14 @@ class BuildWorker(QThread):
         returncode = proc.wait()
         self._proc = None
 
-        if returncode != 0 and error_count == 0:
-            error_count += 1
-        if returncode != 0:
+        # UV4 退出码: 0=成功无警告, 1=成功有警告, 2=错误, 3=致命错误
+        if returncode >= 2:
+            if error_count == 0:
+                error_count += 1
             self._emit(f"[ERROR] Keil 编译失败, 退出码: {returncode}")
+        elif returncode == 1 and warning_count == 0:
+            # 链接器警告不在 .c 文件行中, err_re 可能没匹配到
+            warning_count += 1
         return (warning_count, error_count)
 
     # ---- Step 3(Keil) / Step 5(CMake): Post-build ----

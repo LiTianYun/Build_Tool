@@ -591,9 +591,7 @@ class BuildTab(QWidget):
 
     def _on_log(self, text: str):
         self._console.append_ansi(text)
-        # 每 3 行或遇到关键标记时刷新
-        if len(self._console._lines) % 3 == 0 or "Built target" in text or "error" in text.lower():
-            self._console.flush()
+        self._console.flush()
 
     def _on_progress(self, cur: int, total: int, name: str):
         if total > 0:
@@ -1054,17 +1052,37 @@ class BuildToolMainWindow(QMainWindow):
         self.resize(980, 640)
         self.setMinimumSize(780, 500)
 
-        tabs = QTabWidget()
+        # 首屏只初始化 BuildTab, 其余延迟加载减少启动时间
+        self._tabs = QTabWidget()
         self._build_tab = BuildTab(self._config)
-        self._config_tab = ConfigTab(self._config)
-        self._tree_tab = ProjectTreeTab(self._config)
-        tabs.addTab(self._build_tab, "构建 (Build)")
-        tabs.addTab(self._config_tab, "配置 (Config)")
-        tabs.addTab(self._tree_tab, "工程文件 (Files)")
-        self.setCentralWidget(tabs)
+        self._config_tab = None   # 延迟: 首次切换到"配置"时才创建
+        self._tree_tab = None     # 延迟: 首次切换到"工程文件"时才创建
+
+        self._tabs.addTab(self._build_tab, "构建 (Build)")
+        # 占位控件, 选中时替换为真实内容
+        self._config_placeholder = QWidget()
+        self._tree_placeholder = QWidget()
+        self._tabs.addTab(self._config_placeholder, "配置 (Config)")
+        self._tabs.addTab(self._tree_placeholder, "工程文件 (Files)")
+        self._tabs.currentChanged.connect(self._on_tab_changed)
+
+        self.setCentralWidget(self._tabs)
 
         self._status = QLabel()
         self.statusBar().addWidget(self._status, 1)
+
+    def _on_tab_changed(self, index: int) -> None:
+        """延迟加载: 首次切换到配置/工程文件页签时才创建控件"""
+        if index == 1 and self._config_tab is None:
+            self._config_tab = ConfigTab(self._config)
+            self._tabs.removeTab(1)
+            self._tabs.insertTab(1, self._config_tab, "配置 (Config)")
+            self._tabs.setCurrentIndex(1)
+        elif index == 2 and self._tree_tab is None:
+            self._tree_tab = ProjectTreeTab(self._config)
+            self._tabs.removeTab(2)
+            self._tabs.insertTab(2, self._tree_tab, "工程文件 (Files)")
+            self._tabs.setCurrentIndex(2)
 
     def closeEvent(self, event):
         """关闭窗口前等待编译线程结束"""

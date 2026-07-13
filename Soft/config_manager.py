@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,7 @@ def _which(name: str) -> str | None:
         cmd = ["which", name]
     try:
         import subprocess
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
         if result.returncode == 0:
             return result.stdout.strip().split("\n")[0].strip()
     except Exception:
@@ -82,6 +83,21 @@ def _find_dir(name: str, candidates: list[str]) -> str:
         if exe.is_file():
             return c
     return candidates[0] if candidates else ""
+
+
+def _find_keil_uv4() -> str:
+    """查找 Keil UV4.exe: 先搜 PATH, 再搜候选目录"""
+    found = _which("UV4.exe")
+    if found:
+        return found
+    for candidate in [
+        "C:/Keil_v5/UV4/UV4.exe",
+        "C:/Keil/UV4/UV4.exe",
+        "C:/Users/" + os.environ.get("USERNAME", "L") + "/AppData/Local/Keil_v5/UV4/UV4.exe",
+    ]:
+        if os.path.isfile(candidate):
+            return candidate
+    return ""
 
 
 # ============================================================
@@ -194,32 +210,40 @@ class ConfigManager:
             self.set("bootloader", "bootloader_path", bl_path)
 
     def _auto_detect_and_save(self) -> None:
-        """首次运行: 自动检测所有路径并保存 config.ini"""
-        # 工具链
-        arm_gcc = _find_dir("arm-none-eabi-gcc", ARM_GCC_CANDIDATES)
-        cmake = _find_exe("cmake", CMAKE_CANDIDATES)
-        make = _find_exe("mingw32-make", MAKE_CANDIDATES)
-
-        # 设置节 + 工程解析
+        """首次运行: 自动检测所有路径并保存 config.ini
+        工具链检测使用并行线程, 4 个 where 调用同时进行 (2~8s → ~2s)"""
+        # 设置节 + 工程解析 (必须先于工具链检测, 确定 project_type)
         self._set_defaults()
         self.reparse_project()
 
-        self.set("toolchain", "arm_gcc_dir", arm_gcc)
-        self.set("toolchain", "cmake_exe", cmake)
-        self.set("toolchain", "make_exe", make)
+        # 并行检测 4 个工具链 (where 调用各自阻塞 0.5~2s, 并行后只等最慢的)
+        results: dict[str, str] = {}
+        proj_type = self.get("project", "project_type", "")
+        # Keil 工程不需 arm-gcc/cmake/make, 跳过以减少无意义等待
+        tasks = {}
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            tasks[executor.submit(_find_keil_uv4)] = "keil_uv4"
+            if proj_type != "keil":
+                tasks[executor.submit(_find_dir, "arm-none-eabi-gcc", ARM_GCC_CANDIDATES)] = "arm_gcc"
+                tasks[executor.submit(_find_exe, "cmake", CMAKE_CANDIDATES)] = "cmake"
+                tasks[executor.submit(_find_exe, "mingw32-make", MAKE_CANDIDATES)] = "make"
 
-        # Keil UV4
-        keil_uv4 = _which("UV4.exe")
-        if not keil_uv4:
-            for candidate in [
-                "C:/Keil_v5/UV4/UV4.exe",
-                "C:/Keil/UV4/UV4.exe",
-                "C:/Users/" + os.environ.get("USERNAME", "L") + "/AppData/Local/Keil_v5/UV4/UV4.exe",
-            ]:
-                if os.path.isfile(candidate):
-                    keil_uv4 = candidate
-                    break
-        self.set("toolchain", "keil_uv4_exe", keil_uv4 or "")
+            for future in as_completed(tasks):
+                key = tasks[future]
+                try:
+                    results[key] = future.result(timeout=10)
+                except Exception:
+                    results[key] = ""
+
+        # 填充默认值 (未检测的键)
+        results.setdefault("arm_gcc", "")
+        results.setdefault("cmake", "")
+        results.setdefault("make", "")
+
+        self.set("toolchain", "arm_gcc_dir", results["arm_gcc"])
+        self.set("toolchain", "cmake_exe", results["cmake"])
+        self.set("toolchain", "make_exe", results["make"])
+        self.set("toolchain", "keil_uv4_exe", results["keil_uv4"])
 
         self.save()
 
