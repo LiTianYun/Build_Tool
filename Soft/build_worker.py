@@ -226,31 +226,22 @@ class BuildWorker(QThread):
 
     # ---- Step 2: gen_cmake.py ----
     def _run_gen_cmake(self) -> bool:
-        """运行 gen_cmake.py 生成 CMakeLists.txt"""
-        script = Path(_script_dir) / "gen_cmake.py"
-        cmd = [
-            sys.executable, str(script),
-            "-p", str(self._config.project_root),
-        ]
-        self._emit_cmd(cmd)
-
-        env = os.environ.copy()
-        env["PYTHONIOENCODING"] = "utf-8"
-        env["PYTHONUTF8"] = "1"
-        # 可取消执行: Popen + 轮询 _cancel_requested
-        returncode, stdout, stderr = self._run_cancellable(
-            cmd, cwd=str(self._config.project_root), env=env,
-        )
-        if returncode != 0:
-            for line in stdout.splitlines():
-                self._emit(f"  {line}")
-            for line in stderr.splitlines():
-                self._emit(f"  [stderr] {line}")
-            self._emit("[ERROR] gen_cmake.py 解析 .cproject 失败, 请检查工程目录是否完整")
+        """生成 CMakeLists.txt (直接调用 gen_cmake 函数, 兼容 PyInstaller 打包)"""
+        try:
+            from gen_cmake import parse_cproject, scan_sources, generate_cmake, get_project_name
+            pr = self._config.project_root
+            config = parse_cproject(pr)
+            c_files, asm_files = scan_sources(pr)
+            cmake_content = generate_cmake(pr, get_project_name(pr), config, c_files, asm_files)
+            cmake_path = pr / _TOOL / "CMakeLists.txt"
+            cmake_path.parent.mkdir(parents=True, exist_ok=True)
+            cmake_path.write_text(cmake_content, encoding="utf-8")
+            self._emit(f"  [OK] CMakeLists.txt 已生成 -> {cmake_path.relative_to(pr)}")
+            return True
+        except Exception as e:
+            self._emit(f"  [stderr] {e}")
+            self._emit("[ERROR] gen_cmake.py 解析工程配置失败, 请检查工程目录是否完整")
             return False
-        for line in stdout.splitlines():
-            self._emit(f"  {line}")
-        return True
 
     # ---- Step 3: CMake Configure ----
     def _cmake_configure(self) -> bool:
