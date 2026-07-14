@@ -1,5 +1,31 @@
 # Build_Tool — RA BMU Build System
 
+嵌入式固件构建工具，支持 e² studio (GCC+CMake) 和 Keil MDK 双编译器路径，双击即用。
+
+## 环境要求
+
+### Python
+
+- Python 3.8 或更高版本
+- 依赖包安装：`pip install -r Soft/requirements.txt`
+- 唯一第三方依赖：`PySide6>=6.5.0`（其余均为标准库）
+
+### 编译工具链
+
+按需配备其一即可：
+
+| 工具链 | 用途 | 下载 |
+|--------|------|------|
+| **ARM GCC** + **CMake** + **Make** | e² studio / RA 工程编译 | [ARM Developer](https://developer.arm.com/tools-and-software/open-source-software/developer-tools/gnu-toolchain) / [CMake](https://cmake.org/download/) |
+| **Keil MDK-ARM**（含 UV4.exe） | Keil 工程无头编译 | [Keil MDK](https://www.keil.com/download/product/) |
+
+### 可选工具
+
+| 工具 | 用途 | 说明 |
+|------|------|------|
+| **srec_cat** | HEX→S19 转换、合并 Bootloader | 已随工具附带于 `Soft/`，运行时三路回退查找 |
+| **J-Flash** (Segger) | 烧录固件 | 配合 `*.jflash` 工程文件使用 |
+
 ## Quick Start
 
 ```bash
@@ -32,6 +58,7 @@ python Build_Tool/Soft/build.py [OPTIONS]
 | `--status` | Query project/toolchain state (no build) |
 | `--status --json` | Status as JSON |
 | `-p <path>` | Override project root |
+| `-f <file>` | Specify project file (Keil multi-project, e.g. `HC32F4A0.uvprojx`) |
 
 **Exit codes**: `0`=success, `1`=build failed, `2`=config error
 
@@ -194,6 +221,12 @@ keil_uv4_exe = <auto-detected>
 ---
 
 ## 变更日志
+
+### 2026-07-14
+
+- **feat**: Keil 多工程支持 — CLI `-f` 指定 `.uvprojx`，输出目录从 XML 动态解析（`keil`）
+- **feat**: 新增 `requirements.txt`，`out/` 中附带用户 README 说明环境要求与配置
+- **refactor**: 移除 `srec_cat.exe` 冗余打包复制逻辑（`pack`）
 
 ### 2026-07-13
 

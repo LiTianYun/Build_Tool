@@ -43,6 +43,11 @@ srec_src = SOFT / "srec_cat.exe"
 if srec_src.exists():
     shutil.copy2(srec_src, out_soft / "srec_cat.exe")
 
+# requirements.txt (依赖清单, 放到 Soft/ 中)
+req_src = SOFT / "requirements.txt"
+if req_src.exists():
+    shutil.copy2(req_src, out_soft / "requirements.txt")
+
 # bat 兼容接口 (从 Soft/ 复制)
 for name in ["Begin.bat", "Brun.bat"]:
     src = SOFT / name
