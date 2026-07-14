@@ -144,8 +144,9 @@ class BuildWorker(QThread):
                 if (self._config.getboolean("output", "generate_s19", fallback=True)
                         or self._config.getboolean("output", "merge_bootloader", fallback=True)):
                     self.step_changed.emit("[3/3] 生成烧录/升级文件 (Brun.bat)")
-                    # Keil 产物在 Objects/<TargetName>.hex
-                    keil_hex = self._config.project_root / "Objects" / f"{self._config.project_name}.hex"
+                    # Keil 产物目录从 .uvprojx 解析
+                    keil_out_dir = self._config.get_keil_output_dir()
+                    keil_hex = self._config.project_root / keil_out_dir / f"{self._config.project_name}.hex"
                     ok = self._post_build(keil_hex)
                     if not ok:
                         error_count += 1

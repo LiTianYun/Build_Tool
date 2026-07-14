@@ -466,6 +466,8 @@ Examples:
 """,
     )
     parser.add_argument("-p", "--project", default=None, help="Project root path")
+    parser.add_argument("-f", "--project-file", default=None,
+                        help="Project file relative to project root (for multi-project, e.g. HC32F4A0_Lwip_V514.uvprojx)")
     parser.add_argument("--clean", action="store_true", help="Clean rebuild")
     parser.add_argument("--generate-only", action="store_true", help="Only generate CMakeLists.txt")
     parser.add_argument("--timestamp", action="store_true", help="Only update Message.h timestamp")
@@ -497,6 +499,25 @@ Examples:
         else:
             print(f"[FATAL] Configuration error: {e}")
         sys.exit(2)
+
+    # 多工程支持: 指定工程文件路径
+    if args.project_file:
+        p = Path(args.project_file)
+        if p.is_absolute():
+            try:
+                rel = str(p.relative_to(config.project_root)).replace("\\", "/")
+            except ValueError:
+                Output.log(f"[WARN] 工程文件不在根目录下, 使用相对路径: {args.project_file}")
+                rel = args.project_file.replace("\\", "/")
+        else:
+            rel = args.project_file.replace("\\", "/")
+        if not (config.project_root / rel).exists():
+            Output.log(f"[FATAL] 工程文件不存在: {config.project_root / rel}")
+            sys.exit(2)
+        config.set("project", "cproject_path", rel)
+        config.reparse_project()
+        config.save()
+        Output.log(f"使用工程文件: {rel}")
 
     # --post-build 模式 (e2 studio 兼容: Brun.bat)
     if args.post_build:

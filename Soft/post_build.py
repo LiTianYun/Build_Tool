@@ -60,7 +60,8 @@ def post_build(
     if src == "cmake":
         hex_src_dir = project_root / _TOOL / "build"
     elif src == "keil":
-        hex_src_dir = project_root / "Objects"
+        cfg = get_config()
+        hex_src_dir = project_root / cfg.get_keil_output_dir()
     else:
         hex_src_dir = project_root / "Debug"
 

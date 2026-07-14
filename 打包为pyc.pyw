@@ -36,7 +36,7 @@ if len(sys.argv) > 1:
     from build import main as cli_main; cli_main()
 else:
     from ra_build_tool import main as gui_main; gui_main()
-""")
+""", encoding="utf-8")
 
 # srec_cat.exe (后处理工具, 放到 Soft/ 中与源码布局一致)
 srec_src = SOFT / "srec_cat.exe"
@@ -62,7 +62,7 @@ for name in ["Begin.bat", "Brun.bat"]:
 
 ## Exit Codes
   0 = Success / 1 = Build failed / 2 = Config error
-""")
+""", encoding="utf-8")
 
 print(f"Done -> {OUT}")
 for f in sorted(OUT.rglob("*")):

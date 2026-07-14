@@ -193,10 +193,12 @@ class ConfigManager:
 
     # ---- 自动检测 ----
     def reparse_project(self) -> None:
-        """重新解析当前工程: 类型/源文件目录/链接脚本/工程名 (重置旧值后重新检测)"""
+        """重新解析当前工程: 类型/源文件目录/链接脚本/工程名"""
         pr = self._project_root
-        # 先重置为默认值, 再自动检测覆盖
-        self.set("project", "cproject_path", ".cproject")
+        # 仅当已配置的工程文件路径无效时才回退为默认值
+        current_cp = self.get("project", "cproject_path", "")
+        if not current_cp or not (pr / current_cp).exists():
+            self.set("project", "cproject_path", ".cproject")
         self.set("project", "linker_script", "")
         proj_type, source_dirs = self._detect_project_type()
         linker_script = self._detect_linker_script()
@@ -256,10 +258,27 @@ class ConfigManager:
 
     def _detect_project_type(self) -> tuple[str, str]:
         """自动检测工程类型并返回 (type, source_dirs)
-        支持: e2studio (RA), keil, generic
-        扫描策略: 先在根目录查找 .cproject, 再递归搜索子目录 (排除 .git/构建产物)
+        优先使用已配置的 cproject_path, 仅在其无效时自动扫描。
         """
         pr = self._project_root
+
+        # 优先使用已配置且存在的工程文件路径 (支持多工程手动选择)
+        configured = self.get("project", "cproject_path", "")
+        if configured and configured != ".cproject":
+            configured_path = pr / configured
+            if configured_path.exists():
+                suffix = configured_path.suffix.lower()
+                if suffix in (".uvprojx", ".uvproj"):
+                    src = self._parse_keil_source_dirs(configured_path)
+                    return ("keil", src)
+                elif suffix == ".cproject":
+                    if configured_path.parent != pr:
+                        rel = str(configured_path.relative_to(pr)).replace("\\", "/")
+                        self.set("project", "cproject_path", rel)
+                    src = self._parse_e2_source_dirs(configured_path)
+                    return ("e2studio", src)
+
+        # 回退: 自动扫描工程文件
         # e2 studio: 先在根目录找, 再递归搜索一级子目录
         found_cproject: Path | None = pr / ".cproject" if (pr / ".cproject").exists() else None
         if not found_cproject:
@@ -359,7 +378,7 @@ class ConfigManager:
         return ""
 
     def _detect_project_name(self) -> str:
-        """从 .project / .uvprojx 或目录名获取工程名"""
+        """从 .project / 已配置的 .uvprojx 或目录名获取工程名"""
         # e2 studio: .project
         project_file = self._project_root / ".project"
         if project_file.exists():
@@ -371,7 +390,20 @@ class ConfigManager:
                     return name_el.text.strip()
             except Exception:
                 pass
-        # Keil: .uvprojx <TargetName>
+        # 优先使用已配置的工程文件 (支持多工程手动选择)
+        configured = self.get("project", "cproject_path", "")
+        if configured:
+            configured_path = self._project_root / configured
+            if configured_path.exists() and configured_path.suffix.lower() in (".uvprojx", ".uvproj"):
+                try:
+                    import xml.etree.ElementTree as ET
+                    tree = ET.parse(str(configured_path))
+                    target_el = tree.find(".//TargetName")
+                    if target_el is not None and target_el.text:
+                        return target_el.text.strip()
+                except Exception:
+                    pass
+        # 回退: glob 第一个 Keil 工程文件
         for keil_file in list(self._project_root.glob("*.uvprojx")) + list(self._project_root.glob("*.uvproj")):
             try:
                 import xml.etree.ElementTree as ET
@@ -500,6 +532,25 @@ class ConfigManager:
         if not p.is_absolute() and relative_to_project:
             return (self._project_root / p).resolve()
         return Path(str(p).replace("\\", "/"))
+
+    def get_keil_output_dir(self) -> str:
+        """从已配置的 .uvprojx 解析 <OutputDirectory>，默认 'Objects'"""
+        configured = self.get("project", "cproject_path", "")
+        if configured:
+            uvprojx = self._project_root / configured
+            if uvprojx.exists() and uvprojx.suffix.lower() in (".uvprojx", ".uvproj"):
+                try:
+                    import xml.etree.ElementTree as ET
+                    tree = ET.parse(str(uvprojx))
+                    for elem in tree.iter():
+                        if elem.tag == "OutputDirectory":
+                            od = (elem.text or "").strip()
+                            if od.startswith(".\\"):
+                                od = od[2:]
+                            return od if od else "Objects"
+                except Exception:
+                    pass
+        return "Objects"
 
     def set_project_root(self, path: Path) -> None:
         """线程安全地设置工程根目录"""
