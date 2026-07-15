@@ -2,6 +2,36 @@
 
 嵌入式固件构建工具，支持 e² studio (GCC+CMake) 和 Keil MDK 双编译器路径，双击即用。
 
+## 部署方式
+
+### 方式一：系统安装（推荐, v1.1.0+）
+
+1. 运行 `RA_Build_Tool_Setup_vX.X.X.exe`，安装到 `C:\Program Files\RA_Build_Tool\`
+2. 在每个工程目录下执行初始化：
+
+```bash
+build_tool --init <工程根目录>
+# 或双击 C:\Program Files\RA_Build_Tool\templates\启动工具.bat 后选取工程
+```
+
+3. 工程目录下自动创建 `Build_Tool/` 接口目录：
+
+```
+<工程根>/
+├── Build_Tool/
+│   ├── Begin.bat        ← 薄桩, 调用系统安装的 build_tool.exe
+│   ├── Brun.bat         ← 薄桩, 调用系统安装的 build_tool.exe
+│   ├── 启动工具.bat      ← 启动 GUI 的快捷方式
+│   ├── config.ini       ← 工程专属配置 (自动生成)
+│   └── bootloader.hex   ← 工程专属 Bootloader (手动放入)
+```
+
+4. **升级**：运行新版 Setup.exe 覆盖安装，所有工程的 BAT 接口无需修改。
+
+### 方式二：复制部署（旧模式）
+
+将整个 `Build_Tool/` 目录复制到工程根目录下（详见下方 File Map）。
+
 ## 环境要求
 
 ### Python
@@ -29,13 +59,12 @@
 ## Quick Start
 
 ```bash
-# 双击启动 GUI (无命令行窗口):
-Build_Tool/build_tool.pyw
+# 系统安装模式 (推荐):
+build_tool --init .             # 当前目录初始化工程接口
+build_tool --json               # CLI 构建 (JSON 输出)
+build_tool --status             # 查询工具链/工程状态
 
-# CLI (AI agent / 命令行):
-python Build_Tool/Soft/build.py --json
-python Build_Tool/Soft/build.py --status
-python Build_Tool/build_tool.pyw --status
+# GUI: 双击 <工程>/Build_Tool/启动工具.bat
 ```
 
 ---
@@ -59,6 +88,7 @@ python Build_Tool/Soft/build.py [OPTIONS]
 | `--status --json` | Status as JSON |
 | `-p <path>` | Override project root |
 | `-f <file>` | Specify project file (Keil multi-project, e.g. `HC32F4A0.uvprojx`) |
+| `--init [path]` | Initialize project scaffold (Begin.bat, Brun.bat, config.ini) |
 
 **Exit codes**: `0`=success, `1`=build failed, `2`=config error
 

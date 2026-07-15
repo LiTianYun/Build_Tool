@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 post_build.py -- 构建后处理 (替代原 Brun.bat 功能)
 
@@ -20,15 +20,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-# 动态检测工具自身目录 (支持用户重命名)
+# 确保 Soft/ 在 sys.path 中
 _script_dir = Path(__file__).resolve().parent             # Soft/
-_tool_dir = _script_dir.parent                             # 工具根目录
-_TOOL = _tool_dir.name                                     # 根目录名
-sys.path.insert(0, str(_script_dir))
-if _script_dir not in sys.path:
-    sys.path.insert(0, _script_dir)
+if str(_script_dir) not in sys.path:
+    sys.path.insert(0, str(_script_dir))
 
 from config_manager import get_config
+import tool_config  # find_srec_cat / is_installed_mode
+
+# 工程内工具目录名
+_TOOL = "Build_Tool"
 
 SREC_CAT = "srec_cat.exe"
 
@@ -81,12 +82,18 @@ def post_build(
     out_dir = project_root / output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    srec = project_root / _TOOL / "Soft" / SREC_CAT
-    if not srec.exists():
-        srec = project_root / _TOOL / SREC_CAT  # 工具根目录
-    if not srec.exists():
-        srec = _script_dir / SREC_CAT
-    if not srec.exists():
+    # 查找 srec_cat.exe — 优先安装目录, 源码模式回退 Soft/
+    srec = tool_config.find_srec_cat()
+    if not srec and not tool_config.is_installed_mode():
+        for candidate in [
+            _script_dir / SREC_CAT,
+            _script_dir.parent / SREC_CAT,
+            _script_dir.parent / "Soft" / SREC_CAT,
+        ]:
+            if candidate.exists():
+                srec = candidate
+                break
+    if not srec or not srec.exists():
         print(f"[PostBuild] ERROR: srec_cat.exe not found", file=sys.stderr)
         return False
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 RA BMU CMake 构建工具
 ======================
@@ -38,8 +38,8 @@ import argparse
 from pathlib import Path
 from datetime import datetime
 
-# 动态检测工具目录名
-_TOOL = Path(__file__).resolve().parent.parent.name
+# 工程内工具目录名 (CMakeLists.txt / build/ 等产物的父目录)
+_TOOL = "Build_Tool"
 
 # 读取 config.ini (可选, 不存在则使用默认值) — 延迟加载, 避免 import 时写磁盘
 _config = None

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 gen_timestamp.py -- 构建时间戳生成 (替代原 Begin.bat 功能)
 
@@ -17,9 +17,11 @@ from datetime import datetime
 _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
-_TOOL = Path(_script_dir).parent.name  # 工具根目录名
 
 from config_manager import get_config
+
+# 工程内工具目录名 (Message.h 输出到此目录下)
+_TOOL = "Build_Tool"
 
 
 def generate_timestamp(project_root: Path, message_h_dir: str = _TOOL) -> str:

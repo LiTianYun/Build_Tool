@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 config_manager.py -- config.ini 读写模块
 
@@ -18,8 +18,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-# 动态检测工具目录名
-_TOOL_DIR = Path(__file__).resolve().parent.parent.name
+import tool_config
+
+# 工程内工具目录名 (固定常量)
+_PROJECT_TOOL_DIR = "Build_Tool"
 
 # ============================================================
 # 工具链候选路径
@@ -134,7 +136,7 @@ class ConfigManager:
             "merge_bootloader": "true",
         },
         "message_h": {
-            "message_h_dir": _TOOL_DIR,
+            "message_h_dir": _PROJECT_TOOL_DIR,
             "auto_timestamp": "true",
         },
         "bootloader": {
@@ -165,7 +167,7 @@ class ConfigManager:
 
         self._config = configparser.ConfigParser()
         self._lock = threading.Lock()  # 保护 ConfigParser 读写操作的线程锁
-        self._script_dir = Path(__file__).resolve().parent.parent  # Build_Tool/ (本文件在 Soft/ 内)
+        self._script_dir = tool_config.get_tool_install_dir()
 
         # 确定工程根
         if project_root:
@@ -173,23 +175,46 @@ class ConfigManager:
         else:
             self._project_root = self._detect_project_root()
 
-        # config.ini 位于 Soft/ 内 (和 Python 源码同目录)
-        self._config_path = Path(__file__).resolve().parent / "config.ini"
+        # config.ini 始终存储在工程本地的 Build_Tool/ 目录下
+        self._config_path = self._project_root / _PROJECT_TOOL_DIR / "config.ini"
+
+        # 检测是否误将工具安装目录当作工程根 (GUI 从开始菜单启动等场景)
+        self._is_fallback_root = self._detect_is_fallback_root()
 
         if self._config_path.exists():
             self.load()
-        else:
+        elif not self._is_fallback_root:
             self._auto_detect_and_save()
+        else:
+            # 未找到工程, 仅加载默认值不写磁盘 (避免 PermissionError)
+            self._set_defaults()
 
     # ---- 工程根检测 ----
     def _detect_project_root(self) -> Path:
-        """查找工程根目录: 向上搜索含 .cproject 或 .uvprojx 的目录"""
-        for parent in [self._script_dir.parent] + list(self._script_dir.parent.parents):
-            # 检查常见工程文件
-            for marker in [".cproject", "*.uvprojx", "*.uvproj"]:
+        """从当前工作目录向上搜索含 .cproject 或 .uvprojx 的目录"""
+        markers = [".cproject", "*.uvprojx", "*.uvproj"]
+        for parent in [Path.cwd()] + list(Path.cwd().parents):
+            for marker in markers:
                 if list(parent.glob(marker)):
                     return parent
-        return self._script_dir.parent
+        return Path.cwd()
+
+    def _detect_is_fallback_root(self) -> bool:
+        """检测 project_root 是否为回退结果 (未找到真实工程时的兜底值)
+
+        当 CWD 就是工具安装目录且无 .cproject/.uvprojx 时,
+        _detect_project_root 会返回安装目录本身 — 此路径不可写入。
+        """
+        install_dir = tool_config.get_tool_install_dir()
+        resolved_root = self._project_root.resolve()
+        resolved_install = install_dir.resolve()
+        if resolved_root == resolved_install or str(resolved_root).startswith(str(resolved_install) + "\\") or str(resolved_root).startswith(str(resolved_install) + "/"):
+            # 检查是否有真正的工程文件
+            for marker in [".cproject", "*.uvprojx", "*.uvproj"]:
+                if list(resolved_root.glob(marker)):
+                    return False  # 有工程文件, 是真正的工程
+            return True  # 无工程文件, 是回退结果
+        return False
 
     # ---- 自动检测 ----
     def reparse_project(self) -> None:
@@ -284,7 +309,7 @@ class ConfigManager:
         if not found_cproject:
             for d in pr.iterdir():
                 if d.is_dir() and not d.name.startswith(".") and d.name not in (
-                    "Debug", "Release", "Output", "build", _TOOL_DIR,
+                    "Debug", "Release", "Output", "build", "Build_Tool",
                 ):
                     candidate = d / ".cproject"
                     if candidate.exists():
@@ -312,7 +337,7 @@ class ConfigManager:
         generic_dirs: list[str] = []
         for d in sorted(pr.iterdir()):
             if d.is_dir() and not d.name.startswith(".") and d.name not in (
-                "Debug", "Release", "Output", "build", _TOOL_DIR,
+                "Debug", "Release", "Output", "build", "Build_Tool",
             ):
                 if list(d.rglob("*.c")):
                     generic_dirs.append(d.name)
@@ -343,7 +368,7 @@ class ConfigManager:
         common: list[str] = []
         for d in sorted(root.iterdir()):
             if d.is_dir() and not d.name.startswith(".") and d.name not in (
-                "Debug", "Release", "Output", "build", _TOOL_DIR,
+                "Debug", "Release", "Output", "build", "Build_Tool",
             ):
                 if list(d.rglob("*.c")) or list(d.rglob("*.h")):
                     common.append(d.name)
@@ -416,17 +441,16 @@ class ConfigManager:
         return self._project_root.name
 
     def _detect_message_h_dir(self) -> str:
-        """Message.h 统一放在 Build_Tool/ 目录下，由 CMake include 路径包含"""
-        return _TOOL_DIR
+        """Message.h 统一放在工程内的 Build_Tool/ 目录下，由 CMake include 路径包含"""
+        return _PROJECT_TOOL_DIR
 
     def _detect_bootloader(self) -> str:
-        """查找工具目录下已存在的 bootloader hex (大小写不敏感)"""
-        if not self._script_dir.exists():
-            return ""
-        # 列出所有 .hex 文件, 按名称大小写不敏感匹配 "bootloader"
-        for f in sorted(self._script_dir.glob("*.hex")):
-            if "bootloader" in f.stem.lower():
-                return f"{_TOOL_DIR}/{f.name}"
+        """在工程本地 Build_Tool/ 目录查找 bootloader hex 文件 (大小写不敏感)"""
+        bt_dir = self._project_root / _PROJECT_TOOL_DIR
+        if bt_dir.exists():
+            for f in sorted(bt_dir.glob("*.hex")):
+                if "bootloader" in f.stem.lower():
+                    return f"{_PROJECT_TOOL_DIR}/{f.name}"
         return ""
 
     def _set_defaults(self) -> None:
@@ -472,7 +496,7 @@ class ConfigManager:
         """保存到 config.ini (UTF-8, 带注释, 原子写入: 先写临时文件再替换)"""
         # 构建文件内容
         lines: list[str] = []
-        lines.append("# RA BMU Build Tool Configuration")
+        lines.append("# Build_Tool Configuration")
         lines.append(f"# Auto-generated: {__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         lines.append("")
 
@@ -497,9 +521,16 @@ class ConfigManager:
 
         # 原子写入: 先写临时文件, 再 os.replace (Windows 也支持原子替换)
         content = "\n".join(lines)
-        tmp_path = self._config_path.with_suffix(".ini.tmp")
-        tmp_path.write_text(content, encoding="utf-8")
-        os.replace(str(tmp_path), str(self._config_path))
+        # 确保配置文件所在目录存在 (可能尚未创建)
+        try:
+            self._config_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = self._config_path.with_suffix(".ini.tmp")
+            tmp_path.write_text(content, encoding="utf-8")
+            os.replace(str(tmp_path), str(self._config_path))
+        except PermissionError:
+            if not tool_config.is_installed_mode():
+                raise
+            # 安装模式下写入安装目录无权限 → 静默跳过 (GUI 启动等场景)
 
     def get(self, section: str, key: str, fallback: str = "") -> str:
         """获取配置值 (线程安全)"""
@@ -584,7 +615,7 @@ class ConfigManager:
 
     @property
     def message_h_dir(self) -> str:
-        return self.get("message_h", "message_h_dir", _TOOL_DIR)
+        return self.get("message_h", "message_h_dir", "Build_Tool")
 
     @property
     def config_path(self) -> Path:

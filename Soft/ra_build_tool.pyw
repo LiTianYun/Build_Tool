@@ -1,6 +1,6 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
-ra_build_tool.pyw -- RA BMU 构建工具 GUI (PySide6)
+ra_build_tool.pyw -- Build_Tool GUI (PySide6)
 
 主窗口, 4 个页签: 构建 | 配置 | 工程文件 | 日志
 """
@@ -591,7 +591,10 @@ class BuildTab(QWidget):
         os.startfile(str(out_dir))
 
     def _on_log(self, text: str):
-        self._console.append_ansi(text)
+        # 支持批量发射 (多行用 \n 连接), 逐行追加到控制台
+        for line in text.split("\n"):
+            if line.strip():
+                self._console.append_ansi(line)
         self._console.flush()
 
     def _on_progress(self, cur: int, total: int, name: str):
@@ -1091,7 +1094,7 @@ class BuildToolMainWindow(QMainWindow):
         self._update_statusbar()
 
     def _setup_ui(self) -> None:
-        self.setWindowTitle(f"RA BMU 构建工具 — {self._config.project_name}")
+        self.setWindowTitle(f"Build_Tool — {self._config.project_name}")
         self.resize(980, 640)
         self.setMinimumSize(780, 500)
 
@@ -1159,7 +1162,7 @@ class BuildToolMainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setApplicationName("RA BMU Build Tool")
+    app.setApplicationName("Build_Tool")
 
     # 设置暗色调色板作为 fallback
     p = app.palette()

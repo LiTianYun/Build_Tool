@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 build.py -- RA BMU Build CLI (AI Agent Ready)
 
@@ -40,14 +40,14 @@ if sys.platform == "win32" and not getattr(subprocess.Popen, "_noconsole", False
 
 # 确保 Soft/ 在 sys.path 中 (模块互导入)
 _script_dir = str(Path(__file__).resolve().parent)       # Soft/
-_tool_dir = str(Path(__file__).resolve().parent.parent)  # Build_Tool/
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
-_tool_root = Path(_script_dir).parent  # 工具根目录
-_TOOL = _tool_root.name
 
 from config_manager import get_config, ConfigManager
 from gen_timestamp import generate_timestamp
+
+# 工程内工具目录名 (CMakeLists.txt / Message.h / build/ 产物的父目录)
+_TOOL = "Build_Tool"
 
 # ============================================================
 # 输出辅助

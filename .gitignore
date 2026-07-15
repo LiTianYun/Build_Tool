@@ -1,7 +1,10 @@
 # 构建产物
 build/
-dist/
+out/
 *.spec
+
+# 构建虚拟环境
+.build_venv/
 
 # 自动生成文件
 config.ini
@@ -18,7 +21,7 @@ __pycache__/
 *.scf
 
 # PyInstaller 产物
-Soft/dist/
+Soft/out/
 Soft/build/
 out/
 

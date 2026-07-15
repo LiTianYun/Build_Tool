@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 build_worker.py -- QThread-based async build worker
 
@@ -37,8 +37,10 @@ if sys.platform == "win32" and not getattr(subprocess.Popen, "_noconsole", False
 _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
-_tool_root = Path(_script_dir).parent  # 工具根目录
-_TOOL = _tool_root.name
+
+# 工程内工具目录名 (CMakeLists.txt / Message.h / build/ 产物的父目录)
+_TOOL = "Build_Tool"
+import tool_config  # find_srec_cat / is_installed_mode
 
 from PySide6.QtCore import QThread, Signal
 
@@ -52,8 +54,12 @@ from config_manager import ConfigManager, get_config
 class BuildWorker(QThread):
     """异步构建工作线程"""
 
+    # 批量发射阈值 — 避免高频逐行发射导致 GUI 卡死
+    _LOG_BATCH_SIZE = 50       # 每 50 行合并发射一次
+    _LOG_BATCH_INTERVAL = 0.1  # 或每 100ms 发射一次
+
     # Signals
-    log_line = Signal(str)                         # 日志行
+    log_line = Signal(str)                         # 日志行 (支持 \n 分隔的多行批量发射)
     progress = Signal(int, int, str)                # (current, total, file_name)
     build_finished = Signal(bool, int, int, float)  # (success, warnings, errors, elapsed_sec)
     step_changed = Signal(str)                      # 当前步骤描述
@@ -350,17 +356,27 @@ class BuildWorker(QThread):
         progress_re = re.compile(r"\[\s*(\d+)%\]")
         ansi_re = re.compile(r"\x1b\[[0-9;]*[mK]")
 
+        # 批量发射缓冲 — 避免逐行高频发射导致 GUI 卡死
+        log_buf: list[str] = []
+        last_flush = time.time()
+
         assert proc.stdout is not None
         for line in proc.stdout:
             if self._cancel_requested:
                 proc.terminate()
                 self._emit("[CANCEL] 用户取消了构建")
-                self._proc = None  # 清理进程引用
+                self._proc = None
                 return warning_count, error_count + 1
 
             line_s = line.rstrip()
-            # 发送原始 ANSI 文本给 GUI (AnsiConsole 负责解析颜色)
-            self.log_line.emit(line_s)
+            log_buf.append(line_s)
+
+            # 达到阈值时批量发送
+            now = time.time()
+            if len(log_buf) >= self._LOG_BATCH_SIZE or (now - last_flush) >= self._LOG_BATCH_INTERVAL:
+                self.log_line.emit("\n".join(log_buf))
+                log_buf.clear()
+                last_flush = now
 
             # 解析进度和统计 (用去除 ANSI 码后的文本)
             line_clean = ansi_re.sub("", line_s)
@@ -376,6 +392,10 @@ class BuildWorker(QThread):
                 warning_count += 1
             if "error:" in lower:
                 error_count += 1
+
+        # 刷新剩余缓冲
+        if log_buf:
+            self.log_line.emit("\n".join(log_buf))
 
         returncode = proc.wait()
         self._proc = None
@@ -422,6 +442,9 @@ class BuildWorker(QThread):
         err_re = re.compile(r".+\(\d+\):\s*(error|warning):", re.IGNORECASE)
         linker_err_re = re.compile(r".+\.(?:axf|o|lib):\s*(error|warning):", re.IGNORECASE)
         pos = 0
+        # 批量发射缓冲
+        log_buf: list[str] = []
+        last_flush = time.time()
 
         while proc.poll() is None:
             if self._cancel_requested:
@@ -436,7 +459,7 @@ class BuildWorker(QThread):
                         for line in f:
                             line_s = line.rstrip()
                             if line_s:
-                                self.log_line.emit(line_s)
+                                log_buf.append(line_s)
                                 m = err_re.search(line_s) or linker_err_re.search(line_s)
                                 if m:
                                     if m.group(1).lower() == "error":
@@ -444,11 +467,17 @@ class BuildWorker(QThread):
                                     else:
                                         warning_count += 1
                         pos = f.tell()
+                        # 批量发送
+                        now = time.time()
+                        if len(log_buf) >= self._LOG_BATCH_SIZE or (now - last_flush) >= self._LOG_BATCH_INTERVAL:
+                            self.log_line.emit("\n".join(log_buf))
+                            log_buf.clear()
+                            last_flush = now
                 except Exception:
                     pass
-            time.sleep(0.1)  # 100ms 轮询, 减少日志延迟感知
+            time.sleep(0.1)  # 100ms 轮询 — 同时作为批量发送的间隔
 
-        # 读取剩余日志
+        # 读取剩余日志并刷新缓冲
         if log_file.exists():
             try:
                 with open(log_file, "r", encoding="gbk", errors="replace") as f:
@@ -456,7 +485,7 @@ class BuildWorker(QThread):
                     for line in f:
                         line_s = line.rstrip()
                         if line_s:
-                            self.log_line.emit(line_s)
+                            log_buf.append(line_s)
                             m = err_re.search(line_s) or linker_err_re.search(line_s)
                             if m:
                                 if m.group(1).lower() == "error":
@@ -465,6 +494,8 @@ class BuildWorker(QThread):
                                     warning_count += 1
             except Exception:
                 pass
+        if log_buf:
+            self.log_line.emit("\n".join(log_buf))
 
         returncode = proc.wait()
         self._proc = None
@@ -493,13 +524,18 @@ class BuildWorker(QThread):
         out.mkdir(parents=True, exist_ok=True)
 
         srec_candidates = [
-            Path(_script_dir) / "srec_cat.exe",            # Soft/ (同目录)
-            Path(_script_dir).parent / "srec_cat.exe",      # 工具根目录/
-            Path(_script_dir).parent / "Soft" / "srec_cat.exe",  # 工具根/Soft/
+            tool_config.find_srec_cat(),  # 工具安装目录
         ]
+        # 源码模式下回退到 Soft/ 目录
+        if not tool_config.is_installed_mode():
+            srec_candidates.extend([
+                Path(_script_dir) / "srec_cat.exe",
+                Path(_script_dir).parent / "srec_cat.exe",
+                Path(_script_dir).parent / "Soft" / "srec_cat.exe",
+            ])
         srec = None
         for c in srec_candidates:
-            if c.exists():
+            if c and c.exists():
                 srec = c
                 break
         if srec is None:
