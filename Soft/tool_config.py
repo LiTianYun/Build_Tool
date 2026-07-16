@@ -12,6 +12,9 @@ tool_config.py -- 工具路径解析模块（单一真相来源）
 import sys
 from pathlib import Path
 
+# 工程内工具目录名 — 单一真相来源，供所有模块导入
+PROJECT_TOOL_DIR = "Build_Tool"
+
 
 def get_tool_install_dir() -> Path:
     """获取工具安装目录（系统级，只读 — 存放 build_tool.exe / srec_cat.exe 的位置）
@@ -32,13 +35,17 @@ def is_installed_mode() -> bool:
     return bool(getattr(sys, 'frozen', False))
 
 
-def find_srec_cat() -> Path | None:
+def find_srec_cat(search_source_paths: bool = False) -> Path | None:
     """查找 srec_cat.exe
 
     查找顺序:
       1. 工具安装目录 / srec_cat.exe
       2. 工具安装目录 / Soft / srec_cat.exe  (源码模式兼容)
-      3. 工具安装目录 / _internal / srec_cat.exe (PyInstaller --onedir 内部)
+      3. PyInstaller --onedir 内部路径 (_MEIPASS)
+      4. (search_source_paths=True 时) Soft/ 及父目录回退链
+
+    Args:
+        search_source_paths: 是否搜索源码模式下的额外回退路径
 
     Returns:
         找到的绝对路径, 或 None
@@ -59,17 +66,17 @@ def find_srec_cat() -> Path | None:
             meipass / "Soft" / "srec_cat.exe",
         ])
 
+    # 源码模式额外回退路径 (避免调用方各自维护)
+    if search_source_paths:
+        script_dir = Path(__file__).resolve().parent  # Soft/
+        candidates.extend([
+            script_dir / "srec_cat.exe",
+            script_dir.parent / "srec_cat.exe",
+            script_dir.parent / "Soft" / "srec_cat.exe",
+        ])
+
     for c in candidates:
         if c.is_file():
             return c
 
     return None
-
-
-def get_templates_dir() -> Path:
-    """获取模板文件目录（存放 Begin.bat / Brun.bat 模板）
-
-    安装模式: <install_dir>/templates/
-    源码模式: <tool_root>/templates/
-    """
-    return get_tool_install_dir() / "templates"

@@ -19,9 +19,10 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 from config_manager import get_config
+import tool_config  # PROJECT_TOOL_DIR
 
-# 工程内工具目录名 (Message.h 输出到此目录下)
-_TOOL = "Build_Tool"
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_TOOL = tool_config.PROJECT_TOOL_DIR
 
 
 def generate_timestamp(project_root: Path, message_h_dir: str = _TOOL) -> str:

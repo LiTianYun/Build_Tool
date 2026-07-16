@@ -26,10 +26,10 @@ if str(_script_dir) not in sys.path:
     sys.path.insert(0, str(_script_dir))
 
 from config_manager import get_config
-import tool_config  # find_srec_cat / is_installed_mode
+import tool_config  # find_srec_cat / is_installed_mode / PROJECT_TOOL_DIR
 
-# 工程内工具目录名
-_TOOL = "Build_Tool"
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_TOOL = tool_config.PROJECT_TOOL_DIR
 
 SREC_CAT = "srec_cat.exe"
 
@@ -82,17 +82,8 @@ def post_build(
     out_dir = project_root / output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 查找 srec_cat.exe — 优先安装目录, 源码模式回退 Soft/
-    srec = tool_config.find_srec_cat()
-    if not srec and not tool_config.is_installed_mode():
-        for candidate in [
-            _script_dir / SREC_CAT,
-            _script_dir.parent / SREC_CAT,
-            _script_dir.parent / "Soft" / SREC_CAT,
-        ]:
-            if candidate.exists():
-                srec = candidate
-                break
+    # 查找 srec_cat.exe — 单一来源, tool_config 统一管理所有候选路径
+    srec = tool_config.find_srec_cat(search_source_paths=True)
     if not srec or not srec.exists():
         print(f"[PostBuild] ERROR: srec_cat.exe not found", file=sys.stderr)
         return False

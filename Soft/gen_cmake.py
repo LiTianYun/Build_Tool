@@ -37,9 +37,10 @@ import subprocess
 import argparse
 from pathlib import Path
 from datetime import datetime
+import tool_config  # PROJECT_TOOL_DIR
 
-# 工程内工具目录名 (CMakeLists.txt / build/ 等产物的父目录)
-_TOOL = "Build_Tool"
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_TOOL = tool_config.PROJECT_TOOL_DIR
 
 # 读取 config.ini (可选, 不存在则使用默认值) — 延迟加载, 避免 import 时写磁盘
 _config = None

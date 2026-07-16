@@ -45,9 +45,10 @@ if _script_dir not in sys.path:
 
 from config_manager import get_config, ConfigManager
 from gen_timestamp import generate_timestamp
+import tool_config  # PROJECT_TOOL_DIR
 
-# 工程内工具目录名 (CMakeLists.txt / Message.h / build/ 产物的父目录)
-_TOOL = "Build_Tool"
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_TOOL = tool_config.PROJECT_TOOL_DIR
 
 # ============================================================
 # 输出辅助
