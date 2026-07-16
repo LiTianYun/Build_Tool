@@ -7,13 +7,13 @@
 [Setup]
 AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
 AppName=RA BMU Build Tool
-AppVersion=1.0.3
+AppVersion=1.1.0
 AppPublisher=RA BMU Team
 AppPublisherURL=https://github.com/your-org/ra-bmu-build-tool
 DefaultDirName={autopf}\Build_Tool
 DefaultGroupName=RA BMU Build Tool
 OutputDir=..\out
-OutputBaseFilename=Build_Tool_Setup_v1.0.3
+OutputBaseFilename=Build_Tool_Setup_v1.1.0
 UninstallDisplayIcon={app}\build_tool.exe
 UninstallDisplayName=RA BMU Build Tool
 PrivilegesRequired=admin
@@ -45,7 +45,7 @@ Root: HKLM; Subkey: "Software\Build_Tool"; ValueType: string; \
   ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
 ; 版本号
 Root: HKLM; Subkey: "Software\Build_Tool"; ValueType: string; \
-  ValueName: "Version"; ValueData: "1.0.3"
+  ValueName: "Version"; ValueData: "1.1.0"
 
 [Code]
 // 安装完成后添加到系统 PATH
