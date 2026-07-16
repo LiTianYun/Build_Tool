@@ -38,9 +38,10 @@ _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
-# 工程内工具目录名 (CMakeLists.txt / Message.h / build/ 产物的父目录)
-_TOOL = "Build_Tool"
-import tool_config  # find_srec_cat / is_installed_mode
+import tool_config  # find_srec_cat / is_installed_mode / PROJECT_TOOL_DIR
+
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_TOOL = tool_config.PROJECT_TOOL_DIR
 
 from PySide6.QtCore import QThread, Signal
 
@@ -364,6 +365,9 @@ class BuildWorker(QThread):
         for line in proc.stdout:
             if self._cancel_requested:
                 proc.terminate()
+                # 刷新剩余缓冲日志，避免丢失取消前的诊断信息
+                if log_buf:
+                    self.log_line.emit("\n".join(log_buf))
                 self._emit("[CANCEL] 用户取消了构建")
                 self._proc = None
                 return warning_count, error_count + 1
@@ -449,6 +453,9 @@ class BuildWorker(QThread):
         while proc.poll() is None:
             if self._cancel_requested:
                 proc.terminate()
+                # 刷新剩余缓冲日志，避免丢失取消前的诊断信息
+                if log_buf:
+                    self.log_line.emit("\n".join(log_buf))
                 self._emit("[CANCEL] 用户取消了构建")
                 self._proc = None
                 return (warning_count, error_count + 1)
@@ -523,23 +530,10 @@ class BuildWorker(QThread):
         out = pr / output_dir
         out.mkdir(parents=True, exist_ok=True)
 
-        srec_candidates = [
-            tool_config.find_srec_cat(),  # 工具安装目录
-        ]
-        # 源码模式下回退到 Soft/ 目录
-        if not tool_config.is_installed_mode():
-            srec_candidates.extend([
-                Path(_script_dir) / "srec_cat.exe",
-                Path(_script_dir).parent / "srec_cat.exe",
-                Path(_script_dir).parent / "Soft" / "srec_cat.exe",
-            ])
-        srec = None
-        for c in srec_candidates:
-            if c and c.exists():
-                srec = c
-                break
+        # 查找 srec_cat.exe — 单一来源, tool_config 统一管理所有候选路径
+        srec = tool_config.find_srec_cat(search_source_paths=True)
         if srec is None:
-            self._emit(f"[ERROR] 未找到 srec_cat.exe, 已搜索: {[str(c) for c in srec_candidates]}")
+            self._emit(f"[ERROR] 未找到 srec_cat.exe")
             return False
 
         # Step 5a: 生成 .s19
@@ -547,9 +541,10 @@ class BuildWorker(QThread):
             s19_out = out / f"{proj_name}.s19"
             cmd_s19 = [str(srec), str(hex_src), "-Intel", "-o", str(s19_out), "-Motorola"]
             self._emit_cmd(cmd_s19)
-            result = subprocess.run(cmd_s19, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if result.returncode != 0:
-                self._emit(f"[ERROR] srec_cat 生成 .s19 升级文件失败: {result.stderr}")
+            # 使用可取消执行, 支持用户中止后处理
+            returncode, stdout, stderr = self._run_cancellable(cmd_s19)
+            if returncode != 0:
+                self._emit(f"[ERROR] srec_cat 生成 .s19 升级文件失败: {stderr}")
                 return False
             self._emit(f"[Brun.bat] 升级文件 .s19 已生成 -> {s19_out.relative_to(pr)}")
 
@@ -560,8 +555,11 @@ class BuildWorker(QThread):
                 hex_out = out / f"{proj_name}.hex"
                 cmd_merge = [str(srec), str(bl_path), "-Intel", str(hex_src), "-Intel", "-o", str(hex_out), "-Intel"]
                 self._emit_cmd(cmd_merge)
-                result = subprocess.run(cmd_merge, capture_output=True, text=True, encoding="utf-8", errors="replace")
-                if result.returncode != 0:
+                # 使用可取消执行, 支持用户中止后处理
+                returncode, stdout, stderr = self._run_cancellable(cmd_merge)
+                if returncode != 0:
+                    self._emit(f"[ERROR] srec_cat 合并 bootloader 失败: {stderr}")
+                    return False
                     self._emit(f"[ERROR] srec_cat 合并 bootloader 失败: {result.stderr}")
                     return False
                 self._emit(f"[Brun.bat] 合并 Bootloader + 固件 .hex 已生成 -> {hex_out.relative_to(pr)}")

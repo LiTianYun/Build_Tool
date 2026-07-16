@@ -20,8 +20,8 @@ from typing import Any
 
 import tool_config
 
-# 工程内工具目录名 (固定常量)
-_PROJECT_TOOL_DIR = "Build_Tool"
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_PROJECT_TOOL_DIR = tool_config.PROJECT_TOOL_DIR
 
 # ============================================================
 # 工具链候选路径
@@ -153,6 +153,12 @@ class ConfigManager:
     _singleton_lock = threading.Lock()
 
     # ---- 构造 ----
+    @classmethod
+    def reset_singleton(cls) -> None:
+        """重置单例实例 — 线程安全，供 init_project 等需要重建 ConfigManager 的场景调用"""
+        with cls._singleton_lock:
+            cls._instance = None
+
     def __new__(cls, *args: Any, **kwargs: Any) -> ConfigManager:
         with cls._singleton_lock:
             if cls._instance is None:
@@ -167,7 +173,6 @@ class ConfigManager:
 
         self._config = configparser.ConfigParser()
         self._lock = threading.Lock()  # 保护 ConfigParser 读写操作的线程锁
-        self._script_dir = tool_config.get_tool_install_dir()
 
         # 确定工程根
         if project_root:
@@ -530,7 +535,9 @@ class ConfigManager:
         except PermissionError:
             if not tool_config.is_installed_mode():
                 raise
-            # 安装模式下写入安装目录无权限 → 静默跳过 (GUI 启动等场景)
+            # 安装模式下写入安装目录无权限 → 记录警告后继续 (GUI 启动等场景)
+            print(f"[ConfigManager] 警告: 无法写入配置文件 (权限不足): {self._config_path}", file=sys.stderr)
+            print(f"[ConfigManager]       请确保在有效的工程目录下运行工具", file=sys.stderr)
 
     def get(self, section: str, key: str, fallback: str = "") -> str:
         """获取配置值 (线程安全)"""
@@ -635,6 +642,13 @@ def get_config(project_root: str | Path | None = None) -> ConfigManager:
     if _config_instance is None:
         _config_instance = ConfigManager(project_root)
     return _config_instance
+
+
+def reset_config() -> None:
+    """重置模块级单例引用 — 供 init_project 在重建 ConfigManager 前调用"""
+    global _config_instance
+    ConfigManager.reset_singleton()
+    _config_instance = None
 
 
 def ensure_config(project_root: Path) -> ConfigManager:

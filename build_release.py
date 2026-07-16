@@ -49,17 +49,22 @@ def get_build_python() -> str:
         base_python = sys.executable
         subprocess.run([base_python, "-m", "venv", str(BUILD_VENV)], check=True)
         subprocess.run([str(python_exe), "-m", "pip", "install", "pyinstaller", "PySide6"], check=True)
-        # 下载 UPX 压缩工具 (减少 DLL 体积 30-40%)
+        # 下载 UPX 压缩工具 (减少 DLL 体积 30-40%, 可选组件)
         upx_exe = BUILD_VENV / "Scripts" / "upx.exe"
         if not upx_exe.exists():
             import urllib.request, zipfile, io
             print("[SETUP] 下载 UPX 压缩工具...")
             url = "https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-win64.zip"
-            with urllib.request.urlopen(url) as r:
-                with zipfile.ZipFile(io.BytesIO(r.read())) as z:
-                    z.extract("upx-4.2.4-win64/upx.exe", str(BUILD_VENV / "Scripts"))
-            shutil.move(str(BUILD_VENV / "Scripts" / "upx-4.2.4-win64" / "upx.exe"), str(upx_exe))
-            shutil.rmtree(str(BUILD_VENV / "Scripts" / "upx-4.2.4-win64"), ignore_errors=True)
+            try:
+                # 30 秒超时, 网络异常时降级 (UPX 为可选优化, 不影响打包)
+                with urllib.request.urlopen(url, timeout=30) as r:
+                    with zipfile.ZipFile(io.BytesIO(r.read())) as z:
+                        z.extract("upx-4.2.4-win64/upx.exe", str(BUILD_VENV / "Scripts"))
+                shutil.move(str(BUILD_VENV / "Scripts" / "upx-4.2.4-win64" / "upx.exe"), str(upx_exe))
+                shutil.rmtree(str(BUILD_VENV / "Scripts" / "upx-4.2.4-win64"), ignore_errors=True)
+                print("[SETUP] UPX 下载成功")
+            except Exception as e:
+                print(f"[SETUP] 警告: UPX 下载失败 ({e}), 打包将继续但 EXE 体积较大")
         print("[SETUP] 构建环境就绪")
     return str(python_exe)
 
@@ -233,8 +238,10 @@ def main() -> None:
             if BUILD_DIR.exists():
                 shutil.rmtree(BUILD_DIR, ignore_errors=True)
 
-        # 工程模板 → out/Build_Tool/ (在清理后复制，避免被误删)
+        # 工程模板 → out/Build_Tool/ (先清理避免残留旧模板, 再复制)
         proj_bt = OUT / "Build_Tool"
+        if proj_bt.exists():
+            shutil.rmtree(proj_bt, ignore_errors=True)
         proj_bt.mkdir(parents=True, exist_ok=True)
         for f in TEMPLATES_DIR.glob("*"):
             if f.is_file():

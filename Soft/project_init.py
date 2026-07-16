@@ -23,9 +23,10 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 
 from config_manager import ConfigManager
+import tool_config  # PROJECT_TOOL_DIR
 
-# 工程内工具目录名
-_TOOL_DIR = "Build_Tool"
+# 工程内工具目录名 — 从 tool_config 单一真相来源导入
+_TOOL_DIR = tool_config.PROJECT_TOOL_DIR
 
 
 # ============================================================
@@ -124,14 +125,15 @@ def init_project(project_path: Path, config_manager: ConfigManager | None = None
         print(f"[ERROR] 无法创建目录 {bt_dir}: {e}", file=sys.stderr)
         return False
 
-    # 写入模板文件
+    # 写入模板文件 (GBK 编码, 兼容中文 Windows CMD)
+    # 模板内容为 ASCII 安全字符, 不会触发编码异常
     files_to_write = [
         ("Begin.bat", BEGIN_BAT_TEMPLATE),
         ("Brun.bat", BRUN_BAT_TEMPLATE),
         ("启动工具.bat", LAUNCHER_BAT_TEMPLATE),
     ]
 
-        for filename, content in files_to_write:
+    for filename, content in files_to_write:
         dest = bt_dir / filename
         try:
             dest.write_text(content, encoding="gbk")
@@ -143,10 +145,9 @@ def init_project(project_path: Path, config_manager: ConfigManager | None = None
     # 生成 config.ini (含自动检测)
 
     if config_manager is None:
-        # 重置 ConfigManager 单例 (避免复用之前进程内的旧实例)
-        import config_manager as _cm
-        _cm.ConfigManager._instance = None
-        _cm._config_instance = None
+        # 重置 ConfigManager 单例 (通过公开 API, 线程安全)
+        from config_manager import reset_config
+        reset_config()
         config_manager = ConfigManager(project_path)
     # config.ini 由 ConfigManager 自动检测并保存到工程本地路径
     config_manager.set("project", "project_root", str(project_path))
