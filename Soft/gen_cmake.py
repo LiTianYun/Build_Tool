@@ -204,15 +204,48 @@ def get_project_name(project_root: Path) -> str:
     return project_root.name
 
 
-def resolve_eclipse_var(value: str, project_root: Path) -> str:
-    """解析 e2 studio Eclipse 变量, 返回绝对路径
+def _find_arm_ewl_dir() -> str | None:
+    """自动查找 S32DS ARM EWL 目录 (${ARM_EWL_DIR})"""
+    candidates = [
+        "C:/NXP/S32DS_ARM_v2.0/S32DS/arm_ewl2",
+        "C:/NXP/S32DS_ARM_v2.2/S32DS/arm_ewl2",
+        "C:/NXP/S32DS.3.4/S32DS/arm_ewl2",
+        "C:/NXP/S32DS.3.5/S32DS/arm_ewl2",
+    ]
+    for c in candidates:
+        if Path(c).is_dir():
+            return c
+    # 扫描 C:/NXP/ 下的 EWL 目录
+    nxp = Path("C:/NXP")
+    if nxp.is_dir():
+        try:
+            for d in nxp.iterdir():
+                if d.is_dir():
+                    ewl = d / "S32DS" / "arm_ewl2"
+                    if ewl.is_dir():
+                        return str(ewl)
+        except Exception:
+            pass
+    return None
 
-    e2 studio 使用 Eclipse 变量语法, 常见形式:
+
+def resolve_eclipse_var(value: str, project_root: Path) -> str:
+    """解析 e2 studio / S32DS Eclipse 变量, 返回绝对路径
+
+    常见 Eclipse 变量:
       "${workspace_loc:/${ProjName}/path/to/dir}"
-      "${workspace_loc:/${ProjName}}/path/to/dir"
+      "${ProjDirPath}/path/to/dir"
+      "${ARM_EWL_DIR}/EWL_C/include"  (S32DS 特有)
       "fsp.ld"  (链接脚本, 配合 -L 搜索路径)
     """
     v = value.strip().strip('"')
+
+    # 步骤 0: 替换 Eclipse 内置变量
+    v = v.replace("${ProjDirPath}", str(project_root))
+    if "${ARM_EWL_DIR}" in v:
+        ewl_dir = _find_arm_ewl_dir()
+        if ewl_dir:
+            v = v.replace("${ARM_EWL_DIR}", ewl_dir)
 
     # 步骤 1: 移除嵌套变量前缀 "${workspace_loc:/${ProjName}"
     #   注意: 内层 ${ProjName} 的闭合 } 紧跟在 ProjName 后面,
@@ -244,7 +277,11 @@ def resolve_eclipse_var(value: str, project_root: Path) -> str:
 # ============================================================
 
 def parse_cproject(project_root: Path) -> dict:
-    """从 .cproject XML 提取构建配置 (路径通过 config.ini [project] cproject_path 配置)"""
+    """从 .cproject XML 提取构建配置 (路径通过 config.ini [project] cproject_path 配置)
+
+    只提取 config.ini [build] build_type 对应的配置 (如 Debug/Release),
+    避免 Debug_RAM 覆盖正确的链接脚本。
+    """
     # 从 config.ini 读取 .cproject 路径
     cproject_rel = ".cproject"
     cfg = _lazy_config()
@@ -253,6 +290,11 @@ def parse_cproject(project_root: Path) -> dict:
     cproject_path = (project_root / cproject_rel).resolve()
     if not cproject_path.exists():
         raise FileNotFoundError(f".cproject 不存在: {cproject_path}")
+
+    # 读取目标配置名 (默认 Debug)
+    build_type = "Debug"
+    if cfg:
+        build_type = cfg.get("build", "build_type", "Debug")
 
     tree = ET.parse(str(cproject_path))
     root = tree.getroot()
@@ -269,18 +311,40 @@ def parse_cproject(project_root: Path) -> dict:
     }
 
     # XPath 命名空间处理
-    # e2 studio 使用 com.renesas.cdt.managedbuild.gnuarm 系列 ID
     ns_pattern = re.compile(r"\{.*\}")
 
     def local_tag(elem):
         return ns_pattern.sub("", elem.tag)
 
-    for elem in root.iter():
+    # 找到 build_type 匹配的 <configuration> 元素
+    target_config_elem = None
+    for cfg_elem in root.iter():
+        if local_tag(cfg_elem) == "configuration":
+            cfg_name = cfg_elem.get("name", "")
+            if cfg_name == build_type:
+                target_config_elem = cfg_elem
+                break
+
+    # 回退: 找第一个非 Debug_RAM 配置
+    if target_config_elem is None:
+        for cfg_elem in root.iter():
+            if local_tag(cfg_elem) == "configuration":
+                cfg_name = cfg_elem.get("name", "")
+                if "ram" not in cfg_name.lower():
+                    target_config_elem = cfg_elem
+                    break
+
+    # 最终回退: 遍历全部 (兼容旧行为)
+    if target_config_elem is None:
+        target_config_elem = root
+
+    # 只遍历目标配置下的元素
+    for elem in target_config_elem.iter():
         tag = local_tag(elem)
         opt_id = elem.get("id", "")
 
-        # --- C 编译器 include 路径 ---
-        if "c.compiler.include.paths" in opt_id:
+        # --- C 编译器 / 汇编器 include 路径 (RA e2 studio + S32K S32DS) ---
+        if "include.paths" in opt_id:
             for lv in elem.findall("listOptionValue"):
                 val = lv.get("value", "")
                 if val:
@@ -288,24 +352,15 @@ def parse_cproject(project_root: Path) -> dict:
                     if abs_path not in config["includes"]:
                         config["includes"].append(abs_path)
 
-        # --- 汇编器 include 路径 ---
-        elif "assembler.include.paths" in opt_id:
-            for lv in elem.findall("listOptionValue"):
-                val = lv.get("value", "")
-                if val:
-                    abs_path = resolve_eclipse_var(val, project_root)
-                    if abs_path not in config["includes"]:
-                        config["includes"].append(abs_path)
-
-        # --- C 编译器预定义宏 ---
-        elif "c.compiler.defs" in opt_id:
+        # --- C 编译器预定义宏 (RA e2 studio + S32K S32DS) ---
+        elif "compiler.defs" in opt_id or "preprocessor.def" in opt_id:
             for lv in elem.findall("listOptionValue"):
                 val = lv.get("value", "")
                 if val and val not in config["defines"]:
                     config["defines"].append(val)
 
-        # --- 链接脚本 ---
-        elif "c.linker.scriptfile" in opt_id:
+        # --- 链接脚本 (RA e2 studio + S32K S32DS) ---
+        elif "scriptfile" in opt_id:
             for lv in elem.findall("listOptionValue"):
                 val = lv.get("value", "")
                 if val:
@@ -321,8 +376,8 @@ def parse_cproject(project_root: Path) -> dict:
                     if abs_path not in config["linker_paths"]:
                         config["linker_paths"].append(abs_path)
 
-        # --- 优化级别 ---
-        elif "optimization.level" in opt_id and opt_id.startswith("ilg"):
+        # --- 优化级别 (RA e2 studio + S32K S32DS) ---
+        elif "optimization.level" in opt_id and "assembler" not in opt_id:
             val = elem.get("value", "")
             level_map = {
                 "level.more": "-O2",
@@ -337,8 +392,8 @@ def parse_cproject(project_root: Path) -> dict:
                     config["optimization"] = v
                     break
 
-        # --- MCU / ARM 核心 ---
-        elif "arm.target.family" in opt_id:
+        # --- MCU / ARM 核心 (RA e2 studio + S32K S32DS) ---
+        elif "arm.target.family" in opt_id or "target.mcpu" in opt_id:
             val = elem.get("value", "")
             mcu_map = {
                 "cortex-m23": "cortex-m23",
@@ -353,8 +408,8 @@ def parse_cproject(project_root: Path) -> dict:
                     config["mcu"] = v
                     break
 
-        # --- C 语言标准 ---
-        elif "c.compiler.std" in opt_id:
+        # --- C 语言标准 (RA e2 studio + S32K S32DS) ---
+        elif "compiler.std" in opt_id or "dialect.std" in opt_id:
             val = elem.get("value", "")
             std_map = {
                 "c99": "c99",
@@ -527,6 +582,12 @@ def generate_cmake(
         if not inc.startswith("${") and not inc.startswith("&quot;")
     ]
 
+    # 过滤掉 EWL 路径 — ARM GCC 工具链自带标准库头文件, EWL (S32DS v2.0) 与之不兼容
+    rel_includes = [
+        inc for inc in rel_includes
+        if "arm_ewl2" not in inc.lower()
+    ]
+
     # 链接脚本路径 — 优先级: .cproject > linker_paths 搜索 > config.ini
     ls = config.get("linker_script")
     linker_script_rel = ""
@@ -672,7 +733,7 @@ def generate_cmake(
     lines.append("include_directories(${CMAKE_CURRENT_SOURCE_DIR})")
     for inc in rel_includes:
         inc_cmake = path_to_cmake(inc)
-        # 相对路径需要 ../ 前缀 (CMakeLists.txt 在 Build_Tool/build/ 中)
+        # 相对路径需要 ../ 前缀 (CMakeLists.txt 在 Build_Tool/ 中)
         # 匹配任意盘符 (C:, D:, E: 等)
         if not re.match(r'^[A-Za-z]:', inc_cmake) and not inc_cmake.startswith(("/", "${")):
             inc_cmake = "../" + inc_cmake
@@ -694,14 +755,14 @@ def generate_cmake(
         lines.append("# ============ 源码目录中自动发现的头文件路径 ============")
         for ad in auto_inc_dirs:
             ad_cmake = path_to_cmake(ad)
-            lines.append(f"include_directories(../../{ad_cmake})")
+            lines.append(f"include_directories(../{ad_cmake})")
 
     lines.append("")
 
     # ---- 源文件 ----
     lines.append("# ============ 源文件 (CONFIGURE_DEPENDS 自动发现) ============")
     lines.append("# 每目录一个 GLOB — 文件增减后 cmake --build 自动重新扫描")
-    lines.append("# 路径以 ../ 开头 (CMakeLists.txt 在 Build_Tool/build/ 中)")
+    lines.append("# 路径以 ../ 开头 (CMakeLists.txt 在 Build_Tool/ 中)")
 
     for sd in _get_source_dirs():
         if not (project_root / sd).is_dir():
@@ -714,7 +775,7 @@ def generate_cmake(
         lines.append(f"    \"../{sd_cmake}/*.S\"")
         lines.append(")")
         lines.append(f"list(FILTER {var_name}_SOURCES EXCLUDE REGEX "
-                     f"\"(Debug/|Output/|build/|startup_)\")")
+                     f"\"(Debug/|Output/|build/)\")")
         lines.append("")
 
     # 合并源文件

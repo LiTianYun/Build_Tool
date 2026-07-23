@@ -252,6 +252,10 @@ keil_uv4_exe = <auto-detected>
 
 ## 变更日志
 
+### 2026-07-23
+
+- **feat**: 新增 NXP S32K S32DS 工程解析支持 — 兼容 S32DS Eclipse 变量、自动查找 EWL 目录、按 build_type 选目标配置（`cmake`）
+
 ### 2026-07-14
 
 - **feat**: Keil 多工程支持 — CLI `-f` 指定 `.uvprojx`，输出目录从 XML 动态解析（`keil`）
