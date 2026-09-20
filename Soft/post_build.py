@@ -15,7 +15,6 @@ post_build.py -- 构建后处理 (替代原 Brun.bat 功能)
 """
 
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +25,7 @@ if str(_script_dir) not in sys.path:
     sys.path.insert(0, str(_script_dir))
 
 from config_manager import get_config
+from gen_cmake import safe_project_name  # 与 CMake 目标名保持同一套净化规则
 import tool_config  # find_srec_cat / is_installed_mode / PROJECT_TOOL_DIR
 
 # 工程内工具目录名 — 从 tool_config 单一真相来源导入
@@ -68,9 +68,9 @@ def post_build(
 
     hex_file = hex_src_dir / f"{project_name}.hex"
 
-    # CMake 产物的文件名使用 _ 替代特殊字符
+    # CMake 产物的文件名使用 safe_project_name 净化后的名字 (空格/括号 -> _)
     if not hex_file.exists():
-        safe_name = re.sub(r"[()]", "_", project_name).strip("_")
+        safe_name = safe_project_name(project_name)
         alt_hex = hex_src_dir / f"{safe_name}.hex"
         if alt_hex.exists():
             hex_file = alt_hex

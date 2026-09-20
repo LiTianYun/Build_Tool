@@ -196,8 +196,9 @@ class BuildWorker(QThread):
             if (self._config.getboolean("output", "generate_s19", fallback=True)
                     or self._config.getboolean("output", "merge_bootloader", fallback=True)):
                 self.step_changed.emit("[5/5] 生成烧录/升级文件 (Brun.bat)")
-                # CMake project() 将 () 替换为 _, 生成物用 safe_name
-                safe_name = re.sub(r"[()]", "_", self._config.project_name).strip("_")
+                # CMake project() 目标名经 safe_project_name 净化 (空格/括号 -> _), 生成物用 safe_name
+                from gen_cmake import safe_project_name
+                safe_name = safe_project_name(self._config.project_name)
                 cmake_hex = (self._config.project_root
                              / self._config.get("build", "build_dir", "Build_Tool/build")
                              / f"{safe_name}.hex")

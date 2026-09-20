@@ -204,6 +204,31 @@ def get_project_name(project_root: Path) -> str:
     return project_root.name
 
 
+def safe_project_name(project_name: str) -> str:
+    """把工程名净化成合法的 CMake 目标名 (空格/括号等 -> _).
+
+    CMake 的 project()/add_executable() 名称不能含空格: 一旦含空格,
+    它后面的词会被当作语言名解析. 例如工程名 "RA_BMU-L300816 V1.0.0"
+    生成的 `project(RA_BMU-L300816 V1.0.0 LANGUAGES C ASM)` 会让 CMake 把
+    "V1.0.0" 当成一门语言, 报错:
+      Could not find cmake module file: CMakeDetermineV1.0.0Compiler.cmake
+
+    所有需要按目标名定位产物 (hex/elf/s19) 的地方都必须调用本函数,
+    保证与 CMake 实际生成的文件名一致.
+    """
+    return re.sub(r"[^A-Za-z0-9_.+-]", "_", project_name).strip("_") or "project"
+
+
+def _quote_linker_flag_path(path: str) -> str:
+    r"""在生成的 CMakeLists.txt 里给链接器参数中的路径加引号 (输出 \").
+
+    CMAKE_EXE_LINKER_FLAGS 是整串文本, CMake 不会逐参数转义它: 工程路径含空格
+    (如 "BMU-L300816 V1.0.0") 时, -T/-L 的路径会在空格处被拆成两个参数,
+    链接报错 "cannot open linker script file C:/.../BMU-L300816: Invalid argument".
+    """
+    return '\\"' + path + '\\"'
+
+
 def _find_arm_ewl_dir() -> str | None:
     """自动查找 S32DS ARM EWL 目录 (${ARM_EWL_DIR})"""
     candidates = [
@@ -643,8 +668,8 @@ def generate_cmake(
     # MCU 信息
     mcu = config.get("mcu") or "cortex-m23"
 
-    # 简短的工程名 (不含括号, 避免 CMake 解析问题)
-    safe_name = re.sub(r'[()]', '_', project_name).strip('_')
+    # 简短的工程名 (去空格/括号等 CMake 目标名非法字符, 避免 CMake 解析问题)
+    safe_name = safe_project_name(project_name)
 
     lines: list[str] = []
 
@@ -817,13 +842,16 @@ def generate_cmake(
     for lp in config.get("linker_paths", []):
         try:
             lp_rel = str(Path(lp).relative_to(project_root)).replace("\\", "/")
-            linker_l_paths += f" -L${{CMAKE_SOURCE_DIR}}/../{lp_rel}"
+            linker_l_paths += f" -L{_quote_linker_flag_path('${CMAKE_SOURCE_DIR}/../' + lp_rel)}"
         except ValueError:
-            linker_l_paths += f" -L{lp.replace(chr(92), '/')}"
+            linker_l_paths += f" -L{_quote_linker_flag_path(lp.replace(chr(92), '/'))}"
 
     lines.append("")
+    # CMAKE_EXE_LINKER_FLAGS 是整串文本, 不会逐参数转义 — 路径含空格 (例如工程目录
+    # "BMU-L300816 V1.0.0") 时必须以 \" 包裹, 否则 -T/-L 的路径会在空格处被截断,
+    # 报错 "cannot open linker script file C:/.../BMU-L300816: Invalid argument"
     lines.append("set(CMAKE_EXE_LINKER_FLAGS \"${CPU_FLAGS} "
-                 f"-T${{LINKER_SCRIPT}}{linker_l_paths} "
+                 f"-T{_quote_linker_flag_path('${LINKER_SCRIPT}')}{linker_l_paths} "
                  "-Wl,--gc-sections "
                  "--specs=nano.specs --specs=nosys.specs "
                  "-Wl,--allow-multiple-definition\")")
